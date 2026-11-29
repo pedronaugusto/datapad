@@ -80,7 +80,6 @@ pub fn dev(b: *std.Build, tools: type) void {
     // property is a fuzz target) and the suite with safety on.
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
-        .portable_tests = true,
         .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
         // `bay bench` times them in ReleaseFast, by hand; CI compiles them, and `bay test` runs each row once.
         .bench = .{
