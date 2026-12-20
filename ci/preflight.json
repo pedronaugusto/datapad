@@ -1,4 +1,5 @@
 {
+  "site": {"description": "CommonMark and GitHub Flavored Markdown pull parser for Zig, with exact byte spans and a safe HTML writer", "category": "text", "license": "MIT AND CC-BY-4.0"},
   "policy": "family",
   "sources": [
     "src"
