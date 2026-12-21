@@ -233,7 +233,7 @@ fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
             while (word_end < info.len and info[word_end] != ' ' and info[word_end] != '\t') word_end += 1;
             if (word_end != 0) {
                 try s.put(" class=\"language-");
-                try unescaped(s.w, info[0..word_end], .html);
+                try unescaped(s.w, info[0..word_end]);
                 try s.put("\"");
             }
             try s.put(">");
@@ -280,7 +280,7 @@ fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
             try s.put("\"");
             if (s.events.title(l)) |t| {
                 try s.put(" title=\"");
-                try unescaped(s.w, t.of(text), .html);
+                try unescaped(s.w, t.of(text));
                 try s.put("\"");
             }
             try s.put(">");
@@ -305,7 +305,7 @@ fn exit(s: *State, n: Events.Node) Error!void {
         try s.put("\"");
         if (s.events.title(n.image)) |t| {
             try s.put(" title=\"");
-            try unescaped(s.w, t.of(text), .html);
+            try unescaped(s.w, t.of(text));
             try s.put("\"");
         }
         try s.put(" />");
@@ -433,20 +433,15 @@ pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
     try w.writeAll(bytes[run..]);
 }
 
-/// How resolved bytes are written: escaped for HTML text, or for a URL.
-const Sink = enum { html, href };
-
-/// The bytes a destination, title or info string means, its backslash escapes and character
-/// references resolved, written as `sink` needs.
-fn unescaped(w: *Writer, bytes: []const u8, sink: Sink) Writer.Error!void {
-    switch (sink) {
-        .html => try resolve.bytes(w, bytes, escape),
-        .href => try resolve.bytes(w, bytes, escapeHref),
-    }
+/// The bytes a title or info string means, its backslash escapes and character references
+/// resolved, escaped for HTML.
+fn unescaped(w: *Writer, bytes: []const u8) Writer.Error!void {
+    try resolve.bytes(w, bytes, escape);
 }
 
 /// A destination as `Events.writeDestination` writes it (unescaped, its references decoded:
-/// the URL it means), escaped for HTML.
+/// the URL it means), escaped for HTML. Any URL is written, one `write` leaves out by default
+/// too: a page of text it does not trust judges the URL of `Events.writeDestination` first.
 pub fn writeDestination(w: *Writer, document: *const Document, link: Events.Link) Writer.Error!void {
     try resolve.destination(w, document.text(), link, escape);
 }
@@ -476,37 +471,44 @@ fn escapeHref(w: *Writer, bytes: []const u8) Writer.Error!void {
     try w.writeAll(bytes[run..]);
 }
 
-/// A destination that runs script, which the safe writer leaves out.
+/// The `data:` types the safe writer lets through: images, which run nothing.
+const data_images = [_][]const u8{ "data:image/png", "data:image/gif", "data:image/jpeg", "data:image/webp" };
+
+/// The bytes of a URL `dangerous` reads: its longest prefix, and the byte that ends a type.
+const judged = "data:image/jpeg".len + 1;
+
+/// Whether `url`, the start of what a destination means, runs script: the safe writer leaves it
+/// out.
 fn dangerous(url: []const u8) bool {
-    const lower = struct {
-        fn starts(u: []const u8, prefix: []const u8) bool {
-            return u.len >= prefix.len and std.ascii.eqlIgnoreCase(u[0..prefix.len], prefix);
+    if (std.ascii.startsWithIgnoreCase(url, "data:")) {
+        for (data_images) |image| {
+            if (!std.ascii.startsWithIgnoreCase(url, image)) continue;
+            // The type ends here: `image/png+xml` is another.
+            if (url.len == image.len or url[image.len] == ';' or url[image.len] == ',') return false;
         }
-    };
-    if (lower.starts(url, "data:")) {
-        for ([_][]const u8{ "data:image/png", "data:image/gif", "data:image/jpeg", "data:image/webp" }) |ok| if (lower.starts(url, ok)) return false;
         return true;
     }
-    return lower.starts(url, "javascript:") or lower.starts(url, "vbscript:") or lower.starts(url, "file:");
+    for ([_][]const u8{ "javascript:", "vbscript:", "file:" }) |scheme| if (std.ascii.startsWithIgnoreCase(url, scheme)) return true;
+    return false;
 }
 
-fn destination(s: *State, l: Events.Link) Writer.Error!void {
-    const raw = l.destination.of(s.document.text());
-    if (!s.options.unsafe and dangerous(raw)) return;
-    switch (l.kind) {
-        .email => {
-            try s.put("mailto:");
-            try escapeHref(s.w, raw);
-        },
-        // A wikilink's target is a name as written: no escapes, no references.
-        .autolink, .wiki => try escapeHref(s.w, raw),
-        .extended => {
-            // A bare `www.` link is an HTTP link.
-            if (std.mem.startsWith(u8, raw, "www.")) try s.put("http://");
-            try escapeHref(s.w, raw);
-        },
-        else => try unescaped(s.w, raw, .href),
+/// Writes `link`'s destination for an `href` or a `src`: the one way there, for every kind of link
+/// and image. The safe writer judges the URL as it is written, resolved by the same `resolve`,
+/// never the text that spells it. What a browser drops from a URL before it reads the scheme
+/// (controls and spaces before it, tabs and line endings in it) is percent-encoded, so it stays,
+/// and the URL has no scheme.
+fn destination(s: *State, link: Events.Link) Writer.Error!void {
+    const text = s.document.text();
+    if (!s.options.unsafe) {
+        var buffer: [judged]u8 = undefined;
+        var start: Writer = .fixed(&buffer);
+        // glint-ignore: Z026 -- the buffer is full, and holds all that is judged
+        resolve.destination(&start, text, link, resolve.plain) catch |err| switch (err) {
+            error.WriteFailed => {},
+        };
+        if (dangerous(start.buffered())) return;
     }
+    try resolve.destination(s.w, text, link, escapeHref);
 }
 
 const testing = std.testing;

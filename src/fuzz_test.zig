@@ -28,6 +28,7 @@ const examples = [_][]const u8{
     "| a | b |\n|:-|-:|\n| c | d |\n\n- [ ] task\n- [x] done\n\n~~gone~~ www.a.b https://c.d e@f.g\n",
     "---\ntitle: x\n---\n[[Home]] [[t|*l*]] ![[i.png]]\n",
     "+++\na = 1\n+++\n<div>\n*x*\n</div>\n\nsetext\n===\n***\n",
+    "[a](JavaScript:x) [b](<vb&#115;cript\\:x>) ![c](dat&#x61;&colon;,x) [d][e] <file:x> [[File:x|y]]\n\n[e]: java&Tab;script:x\n",
     "*a **a b a** a* _a_ __b__ a_b_ [ (]( [a](<b ![[]() [a](b ```",
 };
 
@@ -134,7 +135,63 @@ fn write(document: *const Document) !void {
             error.ExpansionTooLarge => {},
             else => |e| return e,
         };
+        if (!unsafe) try expectNoScript(out.written());
     }
+}
+
+/// Holds `page`, written safe, to its guarantee: read as a browser reads it, no `href` or `src`
+/// has a scheme the writer refuses. It shares nothing with the writer that judged them.
+fn expectNoScript(page: []const u8) !void {
+    for ([_][]const u8{ " href=\"", " src=\"" }) |attribute| {
+        var at: usize = 0;
+        // A quote in text is written as a reference, so each match is an attribute.
+        while (std.mem.findPos(u8, page, at, attribute)) |found| {
+            const start = found + attribute.len;
+            const end = std.mem.findScalarPos(u8, page, start, '"') orelse return error.TestAttributeNotClosed;
+            at = end;
+            var buffer: [32]u8 = undefined;
+            const url = browserStart(page[start..end], &buffer);
+            for ([_][]const u8{ "javascript:", "vbscript:", "file:" }) |scheme| if (std.mem.startsWith(u8, url, scheme)) {
+                std.log.err("{s} is written", .{page[start..end]});
+                return error.TestSchemeWritten;
+            };
+            if (std.mem.startsWith(u8, url, "data:")) for ([_][]const u8{ "png", "gif", "jpeg", "webp" }) |image| {
+                const rest = url["data:".len..];
+                if (std.mem.startsWith(u8, rest, "image/") and std.mem.startsWith(u8, rest["image/".len..], image)) break;
+            } else return error.TestSchemeWritten;
+        }
+    }
+}
+
+/// The start of the URL a browser reads in the attribute value `value`, in lower case: its
+/// character references resolved as HTML does, then, as the URL standard says, the control
+/// characters and spaces before it and every tab and line ending in it dropped.
+fn browserStart(value: []const u8, buffer: *[32]u8) []const u8 {
+    var len: usize = 0;
+    var at: usize = 0;
+    while (at < value.len and len < buffer.len) {
+        var c: u21 = value[at];
+        at += 1;
+        if (c == '&') if (std.mem.findScalarPos(u8, value, at, ';')) |semicolon| {
+            const name = value[at..semicolon];
+            const named: ?u21 = if (std.mem.startsWith(u8, name, "#x") or std.mem.startsWith(u8, name, "#X"))
+                std.fmt.parseInt(u21, name[2..], 16) catch null
+            else if (std.mem.startsWith(u8, name, "#"))
+                std.fmt.parseInt(u21, name[1..], 10) catch null
+            else for ([_]struct { []const u8, u21 }{ .{ "amp", '&' }, .{ "colon", ':' }, .{ "Tab", '\t' }, .{ "NewLine", '\n' }, .{ "quot", '"' }, .{ "lt", '<' }, .{ "gt", '>' } }) |known| {
+                if (std.mem.eql(u8, name, known[0])) break known[1];
+            } else null;
+            if (named) |one_of| {
+                c = one_of;
+                at = semicolon + 1;
+            }
+        };
+        if (c == '\t' or c == '\n' or c == '\r' or (len == 0 and c <= ' ')) continue;
+        // Any character past ASCII ends a scheme, as this one does.
+        buffer[len] = if (c < 0x80) std.ascii.toLower(@intCast(c)) else 0xFF; // safe: under 0x80
+        len += 1;
+    }
+    return buffer[0..len];
 }
 
 /// Every check over `text` under `extensions`, with the expansion limit
@@ -172,6 +229,40 @@ fn one(_: void, case: *shakedown.Case) anyerror!void {
     var buffer: [512]u8 = undefined;
     const text = if (gen.boolean(s)) gen.bytesInto(s, &buffer) else gen.mutated(s, &buffer, &examples);
     try check(text, extensionsFrom(s), gen.intRange(s, u32, 0, 64));
+}
+
+/// A link or an image whose destination spells a scheme a character at a time: as it is, in upper
+/// case, escaped, or as a reference, with what a browser drops around it.
+fn schemes(_: void, case: *shakedown.Case) anyerror!void {
+    const s = case.source;
+    var buffer: [1024]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    const opening, const closing = gen.oneOf(s, struct { []const u8, []const u8 }, &.{
+        .{ "[a](", ")" },        .{ "[a](<", ">)" },        .{ "![a](", ")" }, .{ "![a](<", "> 't')" },
+        .{ "[a]\n\n[a]: ", "" }, .{ "[a]\n\n[a]: <", ">" }, .{ "<", ">" },     .{ "[[", "|a]]" },
+        .{ "![[", "]]" },
+    });
+    try w.writeAll(opening);
+    const scheme = gen.oneOf(s, []const u8, &.{ "javascript:", "vbscript:", "file:", "data:", "data:image/png,", "http:" });
+    for (scheme) |c| {
+        if (gen.intRange(s, u8, 0, 15) == 0) try w.writeAll(gen.oneOf(s, []const u8, &.{ "&Tab;", "&NewLine;", "&#13;", "&#32;", "&#1;", "\t", "\x01", "&amp;", "\\" }));
+        switch (gen.intRange(s, u8, 0, 7)) {
+            0 => try w.print("&#{d};", .{c}),
+            1 => try w.print("&#x{x};", .{std.ascii.toUpper(c)}),
+            2 => try w.writeByte(std.ascii.toUpper(c)),
+            3 => if (c == ':') try w.writeAll("&colon;") else try w.writeByte(c),
+            4 => if (std.ascii.isAlphabetic(c)) try w.writeByte(c) else try w.print("\\{c}", .{c}),
+            else => try w.writeByte(c),
+        }
+    }
+    try w.print("x{s}\n", .{closing});
+    var document = try Document.parse(testing.allocator, .init(w.buffered()), .{ .extensions = extensionsFrom(s) });
+    defer document.deinit();
+    try write(&document);
+}
+
+test "fuzz: however a destination spells its scheme, the safe page has none that is refused" {
+    try shakedown.check(testing.allocator, {}, schemes, .{ .cases = 4000 });
 }
 
 test "fuzz: any bytes, or Markdown mutated, parse, drain and write with every guarantee held" {

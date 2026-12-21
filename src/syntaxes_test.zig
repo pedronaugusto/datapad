@@ -232,8 +232,8 @@ test "the HTML writer leaves front matter out" {
 }
 
 test "a destination is written as the URL it means: escapes and references resolved, nothing escaped for HTML" {
-    const text = "[a](/q?x=1&amp;y=\\*2) <me@example.com> www.example.com/p\n";
-    var document = try Document.parse(testing.allocator, .init(text), .{});
+    const text = "[a](/q?x=1&amp;y=\\*2) <me@example.com> www.example.com/p <http://e.com/\"&> [[a\"<b>]]\n";
+    var document = try Document.parse(testing.allocator, .init(text), .{ .extensions = .{ .autolinks = true, .wikilinks = true } });
     defer document.deinit();
     var events = try Events.init(testing.allocator, &document);
     defer events.deinit();
@@ -250,6 +250,6 @@ test "a destination is written as the URL it means: escapes and references resol
         },
         else => {},
     };
-    try testing.expectEqualStrings("/q?x=1&y=*2 mailto:me@example.com http://www.example.com/p ", plain.written());
-    try testing.expectEqualStrings("/q?x=1&amp;y=*2 mailto:me@example.com http://www.example.com/p ", page.written());
+    try testing.expectEqualStrings("/q?x=1&y=*2 mailto:me@example.com http://www.example.com/p http://e.com/\"& a\"<b> ", plain.written());
+    try testing.expectEqualStrings("/q?x=1&amp;y=*2 mailto:me@example.com http://www.example.com/p http://e.com/&quot;&amp; a&quot;&lt;b&gt; ", page.written());
 }

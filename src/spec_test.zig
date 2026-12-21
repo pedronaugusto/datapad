@@ -98,8 +98,8 @@ fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Op
     try std.testing.expectEqual(0, failed);
 }
 
-fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8) ![]u8 {
-    var document = try Document.parse(gpa, .init(markdown), .{ .extensions = .commonmark });
+fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Options.zig").Extensions) ![]u8 {
+    var document = try Document.parse(gpa, .init(markdown), .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();
@@ -121,8 +121,92 @@ test "safe by default: raw HTML is left out, and a destination that runs script 
         .{ "a\x00b &#0;\n", "<p>a\u{FFFD}b \u{FFFD}</p>\n" },
     };
     for (cases) |c| {
-        const got = try renderSafe(gpa, c[0]);
+        const got = try renderSafe(gpa, c[0], .commonmark);
         defer gpa.free(got);
         try std.testing.expectEqualStrings(c[1], got);
     }
+}
+
+/// How a test spells a scheme: each of its characters by `spell`.
+const Spelling = enum {
+    written,
+    upper,
+    mixed,
+    decimal,
+    hex,
+    named_colon,
+    escaped_colon,
+    all_references,
+
+    fn write(s: Spelling, w: *std.Io.Writer, scheme: []const u8) !void {
+        for (scheme, 0..) |c, i| switch (s) {
+            .written => try w.writeByte(c),
+            .upper => try w.writeByte(std.ascii.toUpper(c)),
+            .mixed => try w.writeByte(if (i % 2 == 0) std.ascii.toUpper(c) else c),
+            .decimal => if (i == 2) try w.print("&#{d};", .{c}) else try w.writeByte(c),
+            .hex => if (i == 0) try w.print("&#x{X};", .{c}) else try w.writeByte(c),
+            .named_colon => if (c == ':') try w.writeAll("&colon;") else try w.writeByte(c),
+            .escaped_colon => if (c == ':') try w.writeAll("\\:") else try w.writeByte(c),
+            .all_references => try w.print("&#{d};", .{if (i % 2 == 0) std.ascii.toUpper(c) else c}),
+        };
+    }
+};
+
+test "safe by default: a destination is judged by the URL it means, however it is spelled and wherever it is written" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const forms = [_]struct { before: []const u8, after: []const u8, want: []const u8 }{
+        .{ .before = "[a](", .after = "x)\n", .want = "<p><a href=\"\">a</a></p>\n" },
+        .{ .before = "[a](<", .after = "x y> \"t\")\n", .want = "<p><a href=\"\" title=\"t\">a</a></p>\n" },
+        .{ .before = "[a][r] [r][] [r]\n\n[r]: ", .after = "x\n", .want = "<p><a href=\"\">a</a> <a href=\"\">r</a> <a href=\"\">r</a></p>\n" },
+        .{ .before = "![a](", .after = "x)\n", .want = "<p><img src=\"\" alt=\"a\" /></p>\n" },
+        .{ .before = "![a][r]\n\n[r]: <", .after = "x>\n", .want = "<p><img src=\"\" alt=\"a\" /></p>\n" },
+    };
+    for ([_][]const u8{ "javascript:", "vbscript:", "file:", "data:" }) |scheme| for (std.enums.values(Spelling)) |spelling| for (forms) |form| {
+        var markdown: std.Io.Writer.Allocating = .init(a);
+        try markdown.writer.writeAll(form.before);
+        try spelling.write(&markdown.writer, scheme);
+        try markdown.writer.writeAll(form.after);
+        try std.testing.expectEqualStrings(form.want, try renderSafe(a, markdown.written(), .commonmark));
+    };
+}
+
+test "safe by default: what a browser drops before a scheme or inside it is percent-encoded, so the URL has no scheme" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "[a](&#32;javascript:x)\n", "<p><a href=\"%20javascript:x\">a</a></p>\n" },
+        .{ "[a](&#1;javascript:x)\n", "<p><a href=\"%01javascript:x\">a</a></p>\n" },
+        .{ "[a](\u{1}javascript:x)\n", "<p>[a](\u{1}javascript:x)</p>\n" },
+        .{ "[a](<\u{1}javascript:x>)\n", "<p><a href=\"%01javascript:x\">a</a></p>\n" },
+        .{ "[a](java&Tab;script:x)\n", "<p><a href=\"java%09script:x\">a</a></p>\n" },
+        .{ "[a](<java\tscript:x>)\n", "<p><a href=\"java%09script:x\">a</a></p>\n" },
+        .{ "[a](java&NewLine;script&#13;:x)\n", "<p><a href=\"java%0Ascript%0D:x\">a</a></p>\n" },
+        // A reference resolves once: what it spells is not one again.
+        .{ "[a](java&amp;#115;cript:x)\n", "<p><a href=\"java&amp;#115;cript:x\">a</a></p>\n" },
+        .{ "[a](%6Aavascript:x)\n", "<p><a href=\"%6Aavascript:x\">a</a></p>\n" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try renderSafe(a, c[0], .commonmark));
+}
+
+test "safe by default: a destination that is let through is written as unsafe writes it, and only the four image types of data: are" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{
+        "data:image/png;base64,AA==", "DATA:image/GIF,x", "data:image/jpeg;x", "data:image/webp,", "dat&#97;:image/png,x",
+        "http://e.com/?a=1&amp;b=2",  "javascript",       "/javascript:x",     "x?javascript:",    "files:x",
+    }) |url| {
+        const markdown = try std.mem.concat(a, u8, &.{ "![a](", url, ") [b](", url, ")\n" });
+        try std.testing.expectEqualStrings(try render(a, markdown, .commonmark), try renderSafe(a, markdown, .commonmark));
+    }
+    for ([_][]const u8{ "data:image/png+xml,x", "data:image/pngx,x", "data:image/svg+xml,x", "data:image/,x", "data:,x" }) |url| {
+        const markdown = try std.mem.concat(a, u8, &.{ "[a](", url, ")\n" });
+        try std.testing.expectEqualStrings("<p><a href=\"\">a</a></p>\n", try renderSafe(a, markdown, .commonmark));
+    }
+    // A wikilink's target and an autolink's have nothing to resolve: what is written is the URL.
+    try std.testing.expectEqualStrings("<p><a href=\"\">x</a> <a href=\"java&amp;#115;cript:x\">y</a> <a href=\"javascript%5C:x\">z</a> <img src=\"\" alt=\"w\" /></p>\n", try renderSafe(a, "[[JavaScript:x|x]] [[java&#115;cript:x|y]] [[javascript\\:x|z]] ![[file:x|w]]\n", .{ .wikilinks = true }));
+    try std.testing.expectEqualStrings("<p><a href=\"\">FILE:x</a> <a href=\"mailto:a@b.c\">a@b.c</a></p>\n", try renderSafe(a, "<FILE:x> <a@b.c>\n", .commonmark));
 }

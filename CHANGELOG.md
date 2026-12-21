@@ -6,6 +6,17 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-21
+
+### Fixed
+
+- `html.write`, safe by default, judges each link's and image's destination by the URL it writes: no `href` or `src` in
+  a safe page has a `javascript:`, `vbscript:` or `file:` URL, or a `data:` URL other than a PNG, GIF, JPEG or WebP
+  image. Destinations it lets through are written as before.
+- Of `data:` URLs, a safe page has those whose type is exactly `image/png`, `image/gif`, `image/jpeg` or `image/webp`: a
+  longer name that starts with one of them, as `image/png+xml`, is another type and is left out.
+- `html.writeDestination` escapes an autolink's and a wikilink's destination for HTML, as it does every other.
+
 ## [0.1.1] - 2026-12-21
 
 ### Changed

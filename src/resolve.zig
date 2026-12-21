@@ -47,12 +47,12 @@ pub fn bytes(w: *Writer, text: []const u8, comptime emit: Emit) Writer.Error!voi
 
 /// `link`'s destination as written in `text`, resolved: the URL it means, `mailto:` before an
 /// e-mail address and `http://` before a bare `www.` one. An autolink's, an address's and a
-/// wikilink's destination has no escapes to resolve and is written as it stands.
+/// wikilink's destination has no escapes to resolve: it is the URL, which `emit` writes as any.
 pub fn destination(w: *Writer, text: []const u8, link: Link, comptime emit: Emit) Writer.Error!void {
     const written = link.destination.of(text);
     if (link.kind == .email) try w.writeAll("mailto:");
     if (link.kind == .extended and std.mem.startsWith(u8, written, "www.")) try w.writeAll("http://");
-    if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return w.writeAll(written);
+    if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return emit(w, written);
     try bytes(w, written, emit);
 }
 
