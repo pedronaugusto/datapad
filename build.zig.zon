@@ -1,27 +1,27 @@
 .{
     .name = .datapad,
-    .version = "0.1.0",
+    .version = "0.1.1",
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0xcc3d2ae97bd9eabe,
     .paths = .{ "build.zig", "build.zig.zon", "src", "docs", "README.md", "CHANGELOG.md", "LICENSE", "LICENSES" },
     .dependencies = .{
         .aegis = .{
-            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.0#a5e31b494b9a1eda241e9c9dc2b2920a486fe0fe",
-            .hash = "aegis-0.5.0-rsxourRYDgBBm4yeSU1kWElAmUuEXC6qoeZPs_FVLRUs",
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.1#1114a8af2ebaa48bee6aa21ba89f077ed6ea65a0",
+            .hash = "aegis-0.5.1-rsxourZqDgA5PtZgqxWGXDk3Pi5lhNR_x5RuATjKxETM",
         },
         .xenoglyph = .{
-            .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.6.2#d0b47641552f0af54612cdd09bf14e9e85da17fe",
-            .hash = "xenoglyph-0.6.2-YKXZlVYGVACQTYyvTA7CrKG4FjdnoF6-TVafb1ENuf7F",
+            .url = "git+https://github.com/pedronaugusto/xenoglyph?ref=v0.6.3#499a3ff84764b9f3db0c8dabc151cab5136a0d79",
+            .hash = "xenoglyph-0.6.3-YKXZldERVABrnElqKXm5llsRz36YTy6jVlCqX4Bs_ezF",
         },
     },
     .dev_dependencies = .{
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.7.0#a81b600430dbd4cce054dddcc9e3891c5766305a",
-            .hash = "shakedown-0.7.0-BR8U4x-_HAAJ03c9ZbZ-FRzKHw90E5__fF8GWlwwJ8n-",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.0#b92eb37a348af71e193068369c13ad9ff45f7d5f",
+            .hash = "shakedown-0.8.0-BR8U402uHQCxCM_tR_VVDF3Ub8vARHbSZtM_MGNyRZG4",
         },
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.0#434793491d7d86644569c9645aca3925b813cf89",
-            .hash = "preflight-0.23.0-LX1Zwgb1NwC4XZemCVhy7GVeScm93VkUvmZZoC7pxrXD",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.1#742fcc09b4b1f5a22f22d7050bfdfb23b18ef9bb",
+            .hash = "preflight-0.23.1-LX1ZwoEuOADMu1kzfkW-04R6AAHtfDV_ctYo7WRDochB",
         },
     },
 }
