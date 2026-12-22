@@ -18,6 +18,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `html.render`: a text as HTML in one call. `html.RenderOptions` holds how it is parsed and how it is written;
+  everything it allocates is freed before it returns, and what was written before an error stays written. Its
+  `parse.diagnostics` also gets an expansion refusal. Raw HTML stays off by default.
 - `Events.refusal`: where `next` met `Limits.expansion`, once it has; null before. Two streams over one document each
   keep their own.
 

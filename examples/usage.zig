@@ -34,14 +34,10 @@ pub fn main(init: std.process.Init) !void {
 fn writing(gpa: std.mem.Allocator) !void {
     // --- README:html ---
     const text = "*Hello* <b>world</b>, [click](javascript:alert(1))\n";
-    var document = try datapad.Document.parse(gpa, text, .{});
-    defer document.deinit();
-    var events = try datapad.Events.init(gpa, &document);
-    defer events.deinit();
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     // Safe by default: raw HTML left out, a destination that runs script emptied.
-    try datapad.html.write(&out.writer, &events, .{});
+    try datapad.html.render(gpa, &out.writer, text, .{});
     std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> <!-- raw HTML omitted -->world<!-- raw HTML omitted -->, <a href=\"\">click</a></p>\n"));
     // --- README:html ---
 }

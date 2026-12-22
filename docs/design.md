@@ -70,7 +70,8 @@ stack. Then the items are given out as events.
 
 Nothing recurses. `Events` allocates once, sized by the block pass from the
 largest leaf, or takes the caller's buffer; `next` and the writer allocate
-nothing.
+nothing. `html.render` is both passes and the writer in one call, and frees what
+they allocated before it returns.
 
 ## Positions
 
@@ -120,7 +121,8 @@ each link resolves and refuses past `Limits.expansion`, then on every later call
 
 A refusal is told by what refused. `parse` fills the diagnostics its options point
 at before it returns, and the document keeps no pointer to them; a stream keeps
-its own (`Events.refusal`), so two over one document do not share one.
+its own (`Events.refusal`), so two over one document do not share one. `html.render`
+owns the whole operation, so its diagnostics get either.
 
 `parse` takes no `Io`: its pass is linear and bounded by `Limits.input`.
 

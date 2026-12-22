@@ -5,6 +5,7 @@
 const std = @import("std");
 const Document = @import("Document.zig");
 const Events = @import("Events.zig");
+const Extensions = @import("Extensions.zig").Extensions;
 const html = @import("html.zig");
 
 const spec = @embedFile("commonmark_spec");
@@ -56,15 +57,24 @@ fn appendTabs(gpa: std.mem.Allocator, to: *std.ArrayList(u8), line: []const u8) 
     }
 }
 
-fn render(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Extensions.zig").Extensions) ![]u8 {
+/// `markdown` as HTML by `parse`, the events and `write`, each called here.
+fn written(gpa: std.mem.Allocator, markdown: []const u8, extensions: Extensions, options: html.Options) ![]u8 {
     var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try html.write(&out.writer, &events, .{ .unsafe = true });
+    try html.write(&out.writer, &events, options);
     return out.toOwnedSlice();
+}
+
+fn render(gpa: std.mem.Allocator, markdown: []const u8, extensions: Extensions) ![]u8 {
+    return written(gpa, markdown, extensions, .{ .unsafe = true });
+}
+
+fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: Extensions) ![]u8 {
+    return written(gpa, markdown, extensions, .{});
 }
 
 test "every CommonMark 0.31.2 example gives the spec's HTML" {
@@ -86,7 +96,21 @@ test "every GFM 0.29 extension example gives the spec's HTML" {
     try expectAll(a, all.items, .gfm);
 }
 
-fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Extensions.zig").Extensions) !void {
+test "render writes what parse, events and write do" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const all = try examples(a, spec, &.{""});
+    try std.testing.expectEqual(652, all.items.len);
+    for (all.items) |e| for ([_]Extensions{ .commonmark, .gfm }) |extensions| for ([_]html.Options{ .{}, .{ .unsafe = true, .soft_break = .br } }) |options| {
+        // What `render` itself allocates is freed: the arena holds only the outputs.
+        var out: std.Io.Writer.Allocating = .init(a);
+        try html.render(std.testing.allocator, &out.writer, e.markdown, .{ .parse = .{ .extensions = extensions }, .html = options });
+        try std.testing.expectEqualStrings(try written(a, e.markdown, extensions, options), out.written());
+    };
+}
+
+fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: Extensions) !void {
     var failed: usize = 0;
     for (all) |e| {
         const got = try render(a, e.markdown, extensions);
@@ -96,17 +120,6 @@ fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Ex
     }
     if (failed != 0) std.log.err("{d} of {d} examples differ", .{ failed, all.len });
     try std.testing.expectEqual(0, failed);
-}
-
-fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Extensions.zig").Extensions) ![]u8 {
-    var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
-    defer document.deinit();
-    var events = try Events.init(gpa, &document);
-    defer events.deinit();
-    var out: std.Io.Writer.Allocating = .init(gpa);
-    defer out.deinit();
-    try html.write(&out.writer, &events, .{});
-    return out.toOwnedSlice();
 }
 
 test "safe by default: raw HTML is left out, and a destination that runs script is emptied" {

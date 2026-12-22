@@ -9,6 +9,7 @@ const xenoglyph = @import("xenoglyph");
 const Document = @import("Document.zig");
 const Events = @import("Events.zig");
 const Span = @import("Span.zig");
+const Limits = @import("Limits.zig");
 const resolve = @import("resolve.zig");
 
 const Writer = std.Io.Writer;
@@ -20,6 +21,16 @@ pub const Options = struct {
 };
 
 pub const Error = Writer.Error || error{ExpansionTooLarge};
+
+/// What `render` takes: how the text is parsed, and how its HTML is written.
+pub const RenderOptions = struct {
+    /// `render` fills its `diagnostics` where any limit is met, `expansion`
+    /// too.
+    parse: Document.Options = .{},
+    html: Options = .{},
+};
+
+pub const RenderError = Document.ParseError || Error;
 
 /// How deep the writer tracks containers: the deepest nesting a
 /// document's limits allow.
@@ -93,6 +104,22 @@ const State = struct {
         s.joining = null;
     }
 };
+
+/// `text` as HTML: `Document.parse`, `Events.init` and `write` in one call.
+/// Everything it allocates is freed before it returns; what was written
+/// before an error stays written.
+pub fn render(gpa: std.mem.Allocator, w: *Writer, text: []const u8, options: RenderOptions) RenderError!void {
+    var document = try Document.parse(gpa, text, options.parse);
+    defer document.deinit();
+    var events = try Events.init(gpa, &document);
+    defer events.deinit();
+    write(w, &events, options.html) catch |err| {
+        if (options.parse.diagnostics) |d| if (events.refusal()) |met| {
+            d.* = met;
+        };
+        return err;
+    };
+}
 
 /// Writes `events` as HTML.
 pub fn write(w: *Writer, events: *Events, options: Options) Error!void {
@@ -512,6 +539,40 @@ fn destination(s: *State, link: Events.Link) Writer.Error!void {
 }
 
 const testing = std.testing;
+
+fn renderInto(gpa: std.mem.Allocator, buffer: []u8, text: []const u8) !void {
+    var w: Writer = .fixed(buffer);
+    try render(gpa, &w, text, .{});
+}
+
+test "render frees everything at every failing allocation" {
+    var buffer: [512]u8 = undefined;
+    const text = "[a]: /a 't'\n[b]: /b\n\n# h\n\n> - [a] *x*\n>\n>   [b]\n\n| c |\n|---|\n| d |\n\n```zig\ncode\n```\n";
+    try testing.checkAllAllocationFailures(testing.allocator, renderInto, .{ &buffer, text });
+}
+
+test "render says where either refusal met its limit, and what it wrote before one stays" {
+    var buffer: [64]u8 = undefined;
+    var w: Writer = .fixed(&buffer);
+    var diagnostics: Limits.Diagnostics = .{};
+    // The block pass's: nothing is written yet.
+    try testing.expectError(error.TooDeep, render(testing.allocator, &w, "a\n>> b\n", .{ .parse = .{ .limits = .{ .depth = .literal(1) }, .diagnostics = &diagnostics } }));
+    try testing.expectEqual(Limits.Diagnostics{ .offset = .fromRaw(3), .limit = .depth }, diagnostics);
+    try testing.expectEqualStrings("", w.buffered());
+    // The stream's: the second use of a definition of 2 bytes passes 3.
+    try testing.expectError(error.ExpansionTooLarge, render(testing.allocator, &w, "[a] [a]\n\n[a]: /u\n", .{ .parse = .{ .limits = .{ .expansion = .fromRaw(3) }, .diagnostics = &diagnostics } }));
+    try testing.expectEqual(Limits.Diagnostics{ .offset = .fromRaw(4), .limit = .expansion }, diagnostics);
+    try testing.expectEqualStrings("<p><a href=\"/u\">a</a> ", w.buffered());
+}
+
+test "render's diagnostics are untouched where no limit is met, a write that fails included" {
+    const before: Limits.Diagnostics = .{ .offset = .fromRaw(77), .limit = .blocks };
+    var diagnostics = before;
+    var buffer: [4]u8 = undefined;
+    var w: Writer = .fixed(&buffer);
+    try testing.expectError(error.WriteFailed, render(testing.allocator, &w, "abc\n", .{ .parse = .{ .diagnostics = &diagnostics } }));
+    try testing.expectEqual(before, diagnostics);
+}
 
 test "text escapes as HTML's, a NUL and ill-formed UTF-8 as U+FFFD" {
     var buffer: [64]u8 = undefined;

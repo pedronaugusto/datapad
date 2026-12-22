@@ -4,7 +4,7 @@ datapad is a CommonMark and GitHub Flavored Markdown parser for Zig: a pull pars
 of one (a link's destination, title and label, a code block's info string, a table cell), carries its exact byte span,
 and an HTML writer that gives CommonMark's reference output, safe by default.
 
-Its first release is 0.1.0, which holds everything this page describes.
+Its first release is 0.1.0.
 
 ## Install
 
@@ -47,21 +47,17 @@ std.debug.assert(std.mem.eql(u8, targets[1], "https://spec.commonmark.org/"));
 ```
 <!-- END GENERATED -->
 
-The HTML writer takes the same events:
+`html.render` writes a text as HTML in one call:
 
 <!-- BEGIN GENERATED zig build docs -- html -->
 ```zig
 const datapad = @import("datapad");
 
 const text = "*Hello* <b>world</b>, [click](javascript:alert(1))\n";
-var document = try datapad.Document.parse(gpa, text, .{});
-defer document.deinit();
-var events = try datapad.Events.init(gpa, &document);
-defer events.deinit();
 var out: std.Io.Writer.Allocating = .init(gpa);
 defer out.deinit();
 // Safe by default: raw HTML left out, a destination that runs script emptied.
-try datapad.html.write(&out.writer, &events, .{});
+try datapad.html.render(gpa, &out.writer, text, .{});
 std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> <!-- raw HTML omitted -->world<!-- raw HTML omitted -->, <a href=\"\">click</a></p>\n"));
 ```
 <!-- END GENERATED -->
@@ -115,11 +111,15 @@ Markdown parsers slow.
 
 ## HTML
 
-`html.write` gives CommonMark's reference HTML byte for byte. It is safe by default: raw HTML is written as `<!-- raw
-HTML omitted -->`, and a destination that runs script (`javascript:`, `vbscript:`, `file:`, and `data:` other than a
-PNG, GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `Options.unsafe` writes both as
-they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD. `Options.soft_break` writes a soft break as a line ending,
-a space or `<br />`. Front matter is left out.
+`html.render` parses a text and writes its HTML, and frees what it allocated before it returns; what it wrote before
+an error stays written. Its `parse` options' diagnostics get an expansion refusal too. `html.write` writes the events
+of a document already parsed.
+
+Both give CommonMark's reference HTML byte for byte. They are safe by default: raw HTML is written as `<!-- raw HTML
+omitted -->`, and a destination that runs script (`javascript:`, `vbscript:`, `file:`, and `data:` other than a PNG,
+GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `html.Options.unsafe` writes both as
+they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD. `html.Options.soft_break` writes a soft break as a line
+ending, a space or `<br />`. Front matter is left out.
 
 ## Scope
 
