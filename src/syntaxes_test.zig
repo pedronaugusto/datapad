@@ -1,4 +1,4 @@
-//! The two syntaxes past GFM tycho's consumers read, each off unless asked
+//! The two syntaxes past GFM datapad reads, each off unless asked
 //! for: wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 //! leading `---` YAML or `+++` TOML block). Their events, their spans, what
 //! the HTML writer makes of them, and the shapes that are neither.

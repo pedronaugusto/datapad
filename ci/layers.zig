@@ -2,7 +2,7 @@
 const gantry = @import("gantry");
 
 pub const layers: []const gantry.rules.Layer = &.{
-    .{ .name = "vocabulary", .patterns = &.{ "src/Span.zig", "src/Limits.zig", "src/Options.zig" } },
+    .{ .name = "vocabulary", .patterns = &.{ "src/Span.zig", "src/Limits.zig", "src/Extensions.zig" } },
     .{ .name = "scan", .patterns = &.{ "src/scan/chars.zig", "src/scan/line.zig", "src/scan/entities.zig" } },
     .{ .name = "scan entry", .patterns = &.{"src/scan.zig"} },
     .{ .name = "blocks", .patterns = &.{ "src/block/front_matter.zig", "src/block/Block.zig", "src/block/leaves.zig", "src/block/references.zig", "src/block/containers.zig" } },
@@ -39,7 +39,7 @@ pub const references: []const gantry.rules.ReferenceRule = &package_references;
 pub const required = [_][]const u8{
     "src/Span.zig",
     "src/Limits.zig",
-    "src/Options.zig",
+    "src/Extensions.zig",
     "src/scan/chars.zig",
     "src/scan/line.zig",
     "src/scan/entities.zig",

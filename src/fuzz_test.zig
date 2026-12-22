@@ -14,7 +14,7 @@ const Document = @import("Document.zig");
 const Events = @import("Events.zig");
 const Span = @import("Span.zig");
 const Limits = @import("Limits.zig");
-const Extensions = @import("Options.zig").Extensions;
+const Extensions = @import("Extensions.zig").Extensions;
 const html = @import("html.zig");
 
 const testing = std.testing;

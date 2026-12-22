@@ -7,7 +7,7 @@ const shakedown = @import("shakedown");
 const Document = @import("../Document.zig");
 const Events = @import("../Events.zig");
 const Span = @import("../Span.zig");
-const Extensions = @import("../Options.zig").Extensions;
+const Extensions = @import("../Extensions.zig").Extensions;
 
 const testing = std.testing;
 const gen = shakedown.gen;

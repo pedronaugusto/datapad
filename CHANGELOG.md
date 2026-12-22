@@ -13,6 +13,8 @@ follow [Semantic Versioning](https://semver.org/).
 - `Document.diagnostics` is gone; an expansion refusal is `Events.refusal()`, and `Document.Options.diagnostics` is
   filled by `parse` alone.
 - `Limits.Diagnostic` is `Limits.Diagnostics`.
+- `datapad.Options`, a second options type beside `Document.Options` that no function takes, is gone;
+  `datapad.Extensions` stays.
 
 ### Added
 

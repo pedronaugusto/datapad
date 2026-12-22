@@ -36,7 +36,7 @@ stay in their layer or go down.
 
 | Layer | Files and what they hold |
 |---|---|
-| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Options.zig` (`Extensions`). |
+| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Extensions.zig` (`Extensions`). |
 | Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated). |
 | Blocks | `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
 | Document | `Document.zig`: the text it borrows and the block pass's tables. |

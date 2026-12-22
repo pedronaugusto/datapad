@@ -1,6 +1,6 @@
 //! Front matter: a block of YAML between `---` lines, or of TOML between
-//! `+++` lines, at the very start of a text, as the static site tools and
-//! tycho's book write it. Its opening line is the text's first; its closing
+//! `+++` lines, at the very start of a text, as static site tools
+//! write it. Its opening line is the text's first; its closing
 //! line is the first after it of the same three characters (YAML may close
 //! with `...` too), spaces and tabs after either allowed. A text whose
 //! opening line is never closed has no front matter, and its lines are

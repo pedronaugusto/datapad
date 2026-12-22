@@ -56,7 +56,7 @@ fn appendTabs(gpa: std.mem.Allocator, to: *std.ArrayList(u8), line: []const u8) 
     }
 }
 
-fn render(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Options.zig").Extensions) ![]u8 {
+fn render(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Extensions.zig").Extensions) ![]u8 {
     var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
@@ -86,7 +86,7 @@ test "every GFM 0.29 extension example gives the spec's HTML" {
     try expectAll(a, all.items, .gfm);
 }
 
-fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Options.zig").Extensions) !void {
+fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Extensions.zig").Extensions) !void {
     var failed: usize = 0;
     for (all) |e| {
         const got = try render(a, e.markdown, extensions);
@@ -98,7 +98,7 @@ fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Op
     try std.testing.expectEqual(0, failed);
 }
 
-fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Options.zig").Extensions) ![]u8 {
+fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Extensions.zig").Extensions) ![]u8 {
     var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);

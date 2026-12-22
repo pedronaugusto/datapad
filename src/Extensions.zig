@@ -1,5 +1,5 @@
-//! What a parse reads: CommonMark alone, or with GFM's extensions and the
-//! two syntaxes tycho's consumers need, each a flag.
+//! What a parse reads: CommonMark alone, or with GFM's extensions and two
+//! opt-in syntaxes, each a flag.
 
 /// The constructs past CommonMark a parse reads.
 pub const Extensions = packed struct {
@@ -21,5 +21,3 @@ pub const Extensions = packed struct {
     pub const commonmark: Extensions = .{};
     pub const gfm: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true };
 };
-
-extensions: Extensions = .gfm,
