@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `Document.parse` frees its label table once when memory runs out as it finishes a text that holds a link reference
+  definition: it freed it twice.
+
 ## [0.1.2] - 2026-12-21
 
 ### Fixed

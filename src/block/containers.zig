@@ -215,19 +215,21 @@ const Pass = struct {
 
     fn finish(p: *Pass) Error!Tables {
         const gpa = p.gpa;
-        const labels = try gpa.alloc(u32, p.references.items.len);
-        errdefer gpa.free(labels);
-        for (labels, 0..) |*l, i| l.* = @intCast(i);
-        std.sort.block(u32, labels, p, Pass.keyBefore);
+        var sorted: std.ArrayList(u32) = .empty;
+        defer sorted.deinit(gpa);
+        try sorted.resize(gpa, p.references.items.len);
+        for (sorted.items, 0..) |*l, i| l.* = @intCast(i);
+        std.sort.block(u32, sorted.items, p, Pass.keyBefore);
         // The first definition of each label, the order kept.
         var kept: usize = 0;
-        for (labels) |l| {
-            if (kept != 0 and std.mem.eql(u8, p.keyOf(labels[kept - 1]), p.keyOf(l))) continue;
-            labels[kept] = l;
+        for (sorted.items) |l| {
+            if (kept != 0 and std.mem.eql(u8, p.keyOf(sorted.items[kept - 1]), p.keyOf(l))) continue;
+            sorted.items[kept] = l;
             kept += 1;
         }
-        const label_table = try gpa.realloc(labels, kept);
-        errdefer gpa.free(label_table);
+        sorted.shrinkRetainingCapacity(kept);
+        const labels = try sorted.toOwnedSlice(gpa);
+        errdefer gpa.free(labels);
         const blocks = try p.blocks.toOwnedSlice(gpa);
         errdefer gpa.free(blocks);
         const lines = try p.lines.toOwnedSlice(gpa);
@@ -237,7 +239,7 @@ const Pass = struct {
         const refs = try p.references.toOwnedSlice(gpa);
         errdefer gpa.free(refs);
         const keys = try p.keys.toOwnedSlice(gpa);
-        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = label_table, .largest_leaf = p.largest_leaf, .work = p.work };
+        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = labels, .largest_leaf = p.largest_leaf, .work = p.work };
     }
 
     fn keyOf(p: *const Pass, i: u32) []const u8 {

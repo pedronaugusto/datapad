@@ -323,6 +323,17 @@ test "limits: each refusal named, at its offset" {
     at_limit.deinit();
 }
 
+fn parseOnce(gpa: std.mem.Allocator, text: []const u8) !void {
+    var document = try Document.parse(gpa, .init(text), .{});
+    document.deinit();
+}
+
+test "parse frees everything at every failing allocation" {
+    // Every table filled, the label table too, one label given twice.
+    const text = "[a]: /a 't'\n[A]: /second\n[b]:\n/b\n\n# h\n\n> - x\n>\n>   y\n\n```zig\ncode\n```\n";
+    try testing.checkAllAllocationFailures(testing.allocator, parseOnce, .{text});
+}
+
 /// The work the pass took on `text`, held to a constant per byte.
 fn expectLinear(gpa: std.mem.Allocator, text: []const u8, limits: Limits) !void {
     var document = try Document.parse(gpa, .init(text), .{ .limits = limits });
