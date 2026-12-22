@@ -51,7 +51,7 @@ fn inside(inner: Span, outer: Span) bool {
 
 /// Every guarantee of the events over `text`.
 fn check(text: []const u8, extensions: Extensions) !void {
-    var document = try Document.parse(testing.allocator, .init(text), .{ .extensions = extensions });
+    var document = try Document.parse(testing.allocator, text, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(testing.allocator, &document);
     defer events.deinit();

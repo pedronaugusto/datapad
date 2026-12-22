@@ -36,7 +36,7 @@ stay in their layer or go down.
 
 | Layer | Files and what they hold |
 |---|---|
-| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits and their diagnostic), `Options.zig` (`Extensions`). |
+| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Options.zig` (`Extensions`). |
 | Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated). |
 | Blocks | `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
 | Document | `Document.zig`: the text it borrows and the block pass's tables. |
@@ -112,12 +112,15 @@ construct linear:
 
 ## Limits
 
-The text arrives as `aegis.input.Untrusted` and every limit is checked by the
-block pass with a named error and its offset: input length, container depth
-(the stack is memory a document controls), blocks and definitions. The bytes
-reference links reproduce in output cannot be known before the inline pass, so
-`Events.next` counts them as each link resolves and refuses past
-`Limits.expansion`, then on every later call.
+The text is any bytes, and every limit is checked by the block pass with a named
+error and its offset: input length, container depth (the stack is memory a
+document controls), blocks and definitions. The bytes reference links reproduce
+in output cannot be known before the inline pass, so `Events.next` counts them as
+each link resolves and refuses past `Limits.expansion`, then on every later call.
+
+A refusal is told by what refused. `parse` fills the diagnostics its options point
+at before it returns, and the document keeps no pointer to them; a stream keeps
+its own (`Events.refusal`), so two over one document do not share one.
 
 `parse` takes no `Io`: its pass is linear and bounded by `Limits.input`.
 

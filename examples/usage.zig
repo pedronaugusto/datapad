@@ -6,7 +6,7 @@ pub fn main(init: std.process.Init) !void {
     // --- README:usage ---
     // A page with front matter, a wikilink and a link.
     const page = "---\ntitle: Notes\n---\n# Notes\n\nSee [[ideas]] and [the spec](https://spec.commonmark.org/).\n";
-    var document = try datapad.Document.parse(gpa, .init(page), .{ .extensions = .{ .wikilinks = true, .front_matter = true } });
+    var document = try datapad.Document.parse(gpa, page, .{ .extensions = .{ .wikilinks = true, .front_matter = true } });
     defer document.deinit();
     const front = document.frontMatter().?;
     std.debug.assert(front.format == .yaml);
@@ -34,7 +34,7 @@ pub fn main(init: std.process.Init) !void {
 fn writing(gpa: std.mem.Allocator) !void {
     // --- README:html ---
     const text = "*Hello* <b>world</b>, [click](javascript:alert(1))\n";
-    var document = try datapad.Document.parse(gpa, .init(text), .{});
+    var document = try datapad.Document.parse(gpa, text, .{});
     defer document.deinit();
     var events = try datapad.Events.init(gpa, &document);
     defer events.deinit();

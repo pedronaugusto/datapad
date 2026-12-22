@@ -11,6 +11,7 @@ const Events = @This();
 const std = @import("std");
 const aegis = @import("aegis");
 const Span = @import("Span.zig");
+const Limits = @import("Limits.zig");
 const Document = @import("Document.zig");
 const Block = @import("block/Block.zig");
 const event = @import("event.zig");
@@ -50,7 +51,8 @@ cell_span: Span = .init(0, 0),
 scratch: []align(Leaf.Memory.alignment) u8,
 leaf: Leaf = .empty,
 expansion: Leaf.Expansion,
-failed: bool = false,
+/// Where the expansion limit was met, once it was.
+refused: ?Limits.Diagnostics = null,
 /// The steps the inline pass has taken so far.
 inline_work: u64 = 0,
 
@@ -118,15 +120,20 @@ pub fn deinit(e: *Events) void {
 /// The next event, or null after the last. Fails only on
 /// `Limits.expansion`: the bytes resolved reference links reproduce (each
 /// one's definition's destination and title) passed it, which the block
-/// pass cannot know. The offset goes to the document's diagnostics, and
-/// every later call fails too.
+/// pass cannot know. `refusal` then says where, and every later call fails
+/// too.
 pub fn next(e: *Events) error{ExpansionTooLarge}!?Event {
-    if (e.failed) return error.ExpansionTooLarge;
+    if (e.refused != null) return error.ExpansionTooLarge;
     return e.step() catch |err| {
-        e.failed = true;
-        if (e.document.diagnostics) |d| d.* = .{ .offset = e.leaf.refused().start, .limit = .expansion };
+        e.refused = .{ .offset = e.leaf.refused().start, .limit = .expansion };
         return err;
     };
+}
+
+/// Where `next` met `Limits.expansion`, once it has: the start of the link
+/// that passed it. Null before.
+pub fn refusal(e: *const Events) ?Limits.Diagnostics {
+    return e.refused;
 }
 
 /// The steps the inline pass has taken over the leaves given out so far:

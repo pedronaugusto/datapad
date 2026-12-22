@@ -23,7 +23,7 @@ const datapad = @import("datapad");
 
 // A page with front matter, a wikilink and a link.
 const page = "---\ntitle: Notes\n---\n# Notes\n\nSee [[ideas]] and [the spec](https://spec.commonmark.org/).\n";
-var document = try datapad.Document.parse(gpa, .init(page), .{ .extensions = .{ .wikilinks = true, .front_matter = true } });
+var document = try datapad.Document.parse(gpa, page, .{ .extensions = .{ .wikilinks = true, .front_matter = true } });
 defer document.deinit();
 const front = document.frontMatter().?;
 std.debug.assert(front.format == .yaml);
@@ -54,7 +54,7 @@ The HTML writer takes the same events:
 const datapad = @import("datapad");
 
 const text = "*Hello* <b>world</b>, [click](javascript:alert(1))\n";
-var document = try datapad.Document.parse(gpa, .init(text), .{});
+var document = try datapad.Document.parse(gpa, text, .{});
 defer document.deinit();
 var events = try datapad.Events.init(gpa, &document);
 defer events.deinit();
@@ -103,10 +103,11 @@ off unless asked for:
 
 ## Limits
 
-Markdown has no invalid document, so `parse` refuses only on a limit, each named, with its offset in a
-`Limits.Diagnostic`: the text's length (`input`, 16 MiB by default), container nesting (`depth`, 128, at most 1024),
-blocks and reference definitions. One limit the block pass cannot decide: the bytes reference links reproduce in
-output (`expansion`, 64 MiB), which `next` counts as each resolves and refuses past with `ExpansionTooLarge`.
+Markdown has no invalid document, so `parse` refuses only on a limit, each named: the text's length (`input`, 16 MiB
+by default), container nesting (`depth`, 128, at most 1024), blocks and reference definitions. Given
+`Document.Options.diagnostics`, it says which and at what offset, and keeps no pointer to it. One limit the block pass
+cannot decide: the bytes reference links reproduce in output (`expansion`, 64 MiB), which `next` counts as each
+resolves and refuses past with `ExpansionTooLarge`; `Events.refusal` says where.
 
 Nothing recurses, and the work is linear in the text: the block pass's steps (`Document.stats`) and the inline
 pass's (`Events.work`), every scan's bytes counted, stay within a fixed number per input byte on the inputs that make

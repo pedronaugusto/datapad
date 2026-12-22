@@ -79,7 +79,7 @@ pub fn write(w: *std.Io.Writer, events: *Events, text: []const u8) (std.Io.Write
 /// `text` parsed with `options`, its events dumped.
 pub fn expect(text: []const u8, options: Document.Options, expected: []const u8) !void {
     const testing = std.testing;
-    var document = try Document.parse(testing.allocator, .init(text), options);
+    var document = try Document.parse(testing.allocator, text, options);
     defer document.deinit();
     var events = try Events.init(testing.allocator, &document);
     defer events.deinit();

@@ -53,7 +53,7 @@ pub const Tables = struct {
     }
 };
 
-pub fn run(gpa: Allocator, text: []const u8, extensions: Extensions, limits: Limits, diagnostics: ?*Limits.Diagnostic) Error!Tables {
+pub fn run(gpa: Allocator, text: []const u8, extensions: Extensions, limits: Limits, diagnostics: ?*Limits.Diagnostics) Error!Tables {
     const len = std.math.cast(u32, text.len);
     if (len == null or Span.Offset.fromRaw(len orelse 0).compare(limits.input) == .gt) {
         if (diagnostics) |d| d.* = .{ .offset = limits.input, .limit = .input };
@@ -152,7 +152,7 @@ const Pass = struct {
     /// Which GFM blocks to read: tables.
     extensions: Extensions,
     limits: Limits,
-    diagnostics: ?*Limits.Diagnostic,
+    diagnostics: ?*Limits.Diagnostics,
     blocks: std.ArrayList(Block) = .empty,
     lines: std.ArrayList(Block.Line) = .empty,
     line_starts: std.ArrayList(u32) = .empty,

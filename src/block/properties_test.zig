@@ -48,7 +48,7 @@ fn isContainer(k: Block.Kind) bool {
 
 /// Every guarantee of the table over `text`.
 fn check(text: []const u8) !void {
-    var document = try Document.parse(testing.allocator, .init(text), .{});
+    var document = try Document.parse(testing.allocator, text, .{});
     defer document.deinit();
     const length: Span.Offset = .fromRaw(@intCast(text.len));
     const blocks = document.blocks();

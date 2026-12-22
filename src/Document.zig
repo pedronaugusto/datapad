@@ -22,40 +22,28 @@ tables: containers.Tables,
 extensions: Extensions,
 /// The limits it was parsed under: `Events` checks `expansion`.
 limits: Limits,
-/// Where `parse`, and `Events.next` at the expansion limit, say which
-/// limit a refusal met.
-diagnostics: ?*Limits.Diagnostic,
 
 pub const Options = struct {
     extensions: Extensions = .gfm,
     limits: Limits = .{},
-    /// Filled where `parse` refuses on a limit.
-    diagnostics: ?*Limits.Diagnostic = null,
+    /// Filled where `parse` refuses on a limit, before it returns: the
+    /// document keeps no pointer to it. `Events.refusal` gives a stream's.
+    diagnostics: ?*Limits.Diagnostics = null,
 };
 
 /// Every refusal is a limit, named: Markdown has no invalid document.
 pub const ParseError = containers.Error;
 
-/// Runs the block pass. Borrows `text` until `deinit`.
-pub fn parse(gpa: std.mem.Allocator, input: aegis.input.Untrusted([]const u8), options: Options) ParseError!Document {
-    return input.parse(Run{ .gpa = gpa, .options = options }, Run.read);
+/// Runs the block pass over `markdown`, any bytes, borrowed until `deinit`.
+pub fn parse(gpa: std.mem.Allocator, markdown: []const u8, options: Options) ParseError!Document {
+    return .{
+        .gpa = gpa,
+        .source = markdown,
+        .tables = try containers.run(gpa, markdown, options.extensions, options.limits, options.diagnostics),
+        .extensions = options.extensions,
+        .limits = options.limits,
+    };
 }
-
-const Run = struct {
-    gpa: std.mem.Allocator,
-    options: Options,
-
-    fn read(r: Run, bytes: []const u8) ParseError!Document {
-        return .{
-            .gpa = r.gpa,
-            .source = bytes,
-            .tables = try containers.run(r.gpa, bytes, r.options.extensions, r.options.limits, r.options.diagnostics),
-            .extensions = r.options.extensions,
-            .limits = r.options.limits,
-            .diagnostics = r.options.diagnostics,
-        };
-    }
-};
 
 pub fn deinit(document: *Document) void {
     document.tables.deinit(document.gpa);

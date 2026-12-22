@@ -47,7 +47,7 @@ fn join(gpa: Allocator, parts: []const struct { []const u8, usize }) ![]u8 {
 /// HTML to `want` (null: unchecked). Shows where the HTML first differs.
 fn expectCase(name: []const u8, text: []const u8, extensions: Extensions, limits: Limits, want: ?[]const u8) !void {
     const gpa = testing.allocator;
-    var document = try Document.parse(gpa, .init(text), .{ .extensions = extensions, .limits = limits });
+    var document = try Document.parse(gpa, text, .{ .extensions = extensions, .limits = limits });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();
@@ -181,10 +181,10 @@ test "blocks nested as deep as the limit allows, and refused past it" {
         // cmark's 25,000 is past any limit datapad takes: refused, at the quote past the limit.
         const deeper = try repeat(gpa, "> ", 25000, "a");
         defer gpa.free(deeper);
-        var diagnostic: Limits.Diagnostic = undefined;
-        try testing.expectError(error.TooDeep, Document.parse(gpa, .init(deeper), .{ .limits = deepest, .diagnostics = &diagnostic }));
-        try testing.expectEqual(Limits.Limit.depth, diagnostic.limit);
-        try testing.expectEqual(@as(u32, 2048), diagnostic.offset.raw());
+        var diagnostics: Limits.Diagnostics = undefined;
+        try testing.expectError(error.TooDeep, Document.parse(gpa, deeper, .{ .limits = deepest, .diagnostics = &diagnostics }));
+        try testing.expectEqual(Limits.Limit.depth, diagnostics.limit);
+        try testing.expectEqual(@as(u32, 2048), diagnostics.offset.raw());
     }
     {
         // A list and its item each count: 500 levels are 1000 containers.

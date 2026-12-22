@@ -57,7 +57,7 @@ fn appendTabs(gpa: std.mem.Allocator, to: *std.ArrayList(u8), line: []const u8) 
 }
 
 fn render(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Options.zig").Extensions) ![]u8 {
-    var document = try Document.parse(gpa, .init(markdown), .{ .extensions = extensions });
+    var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();
@@ -99,7 +99,7 @@ fn expectAll(a: std.mem.Allocator, all: []const Example, extensions: @import("Op
 }
 
 fn renderSafe(gpa: std.mem.Allocator, markdown: []const u8, extensions: @import("Options.zig").Extensions) ![]u8 {
-    var document = try Document.parse(gpa, .init(markdown), .{ .extensions = extensions });
+    var document = try Document.parse(gpa, markdown, .{ .extensions = extensions });
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();

@@ -247,7 +247,7 @@ test "leaves: headings, breaks, code and HTML" {
 }
 
 test "definitions: taken from paragraphs into the label table" {
-    var document = try Document.parse(testing.allocator, .init("[Foo  Bar]: /u 't'\n[foo bar]: /second\n[x]:\n<y>\npara\n"), .{});
+    var document = try Document.parse(testing.allocator, "[Foo  Bar]: /u 't'\n[foo bar]: /second\n[x]:\n<y>\npara\n", .{});
     defer document.deinit();
     try testing.expectEqual(1, document.blocks().len);
     try testing.expectEqualStrings("para", document.lines(document.blocks()[0])[0].of(document.text()));
@@ -271,7 +271,7 @@ test "definitions: taken from paragraphs into the label table" {
         \\
     );
     // Inside a block quote, the definition's spans are the text's.
-    var quoted = try Document.parse(testing.allocator, .init("> [a]: </b c>\n"), .{});
+    var quoted = try Document.parse(testing.allocator, "> [a]: </b c>\n", .{});
     defer quoted.deinit();
     try testing.expectEqualStrings("/b c", quoted.find("a").?.destination.of(quoted.text()));
     try testing.expectEqual(1, quoted.blocks().len);
@@ -279,7 +279,7 @@ test "definitions: taken from paragraphs into the label table" {
 
 test "spans: from the first marker to the last byte" {
     const text = "> - a\n>   b\n\n```x\ny\n```\n";
-    var document = try Document.parse(testing.allocator, .init(text), .{});
+    var document = try Document.parse(testing.allocator, text, .{});
     defer document.deinit();
     const want = [_][]const u8{ "> - a\n>   b", "- a\n>   b", "- a\n>   b", "a\n>   b", "```x\ny\n```" };
     try testing.expectEqual(want.len, document.blocks().len);
@@ -287,7 +287,7 @@ test "spans: from the first marker to the last byte" {
 }
 
 test "lines: an offset's line and column, every line ending" {
-    var document = try Document.parse(testing.allocator, .init("a\nbc\r\nd\re\n"), .{});
+    var document = try Document.parse(testing.allocator, "a\nbc\r\nd\re\n", .{});
     defer document.deinit();
     const cases = [_]struct { offset: u32, line: u32, column: u32 }{
         .{ .offset = 0, .line = 1, .column = 1 },
@@ -306,25 +306,25 @@ test "lines: an offset's line and column, every line ending" {
 }
 
 test "limits: each refusal named, at its offset" {
-    var diagnostic: Limits.Diagnostic = .{};
-    try testing.expectError(error.TooDeep, Document.parse(testing.allocator, .init("a\n>>>> b\n"), .{ .limits = .{ .depth = .literal(3) }, .diagnostics = &diagnostic }));
-    try testing.expectEqual(.depth, diagnostic.limit);
-    try testing.expectEqual(5, diagnostic.offset.raw());
-    try testing.expectError(error.TooManyBlocks, Document.parse(testing.allocator, .init("a\n\nb\n\nc\n"), .{ .limits = .{ .blocks = .fromRaw(2) }, .diagnostics = &diagnostic }));
-    try testing.expectEqual(.blocks, diagnostic.limit);
-    try testing.expectEqual(6, diagnostic.offset.raw());
-    try testing.expectError(error.TooManyReferences, Document.parse(testing.allocator, .init("[a]: /a\n[b]: /b\n"), .{ .limits = .{ .references = .fromRaw(1) }, .diagnostics = &diagnostic }));
-    try testing.expectEqual(.references, diagnostic.limit);
-    try testing.expectEqual(8, diagnostic.offset.raw());
-    try testing.expectError(error.InputTooLong, Document.parse(testing.allocator, .init("abcdef"), .{ .limits = .{ .input = .fromRaw(5) }, .diagnostics = &diagnostic }));
-    try testing.expectEqual(.input, diagnostic.limit);
+    var diagnostics: Limits.Diagnostics = .{};
+    try testing.expectError(error.TooDeep, Document.parse(testing.allocator, "a\n>>>> b\n", .{ .limits = .{ .depth = .literal(3) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(.depth, diagnostics.limit);
+    try testing.expectEqual(5, diagnostics.offset.raw());
+    try testing.expectError(error.TooManyBlocks, Document.parse(testing.allocator, "a\n\nb\n\nc\n", .{ .limits = .{ .blocks = .fromRaw(2) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(.blocks, diagnostics.limit);
+    try testing.expectEqual(6, diagnostics.offset.raw());
+    try testing.expectError(error.TooManyReferences, Document.parse(testing.allocator, "[a]: /a\n[b]: /b\n", .{ .limits = .{ .references = .fromRaw(1) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(.references, diagnostics.limit);
+    try testing.expectEqual(8, diagnostics.offset.raw());
+    try testing.expectError(error.InputTooLong, Document.parse(testing.allocator, "abcdef", .{ .limits = .{ .input = .fromRaw(5) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(.input, diagnostics.limit);
     // At the limits, the same texts parse.
-    var at_limit = try Document.parse(testing.allocator, .init("abcde"), .{ .limits = .{ .input = .fromRaw(5) } });
+    var at_limit = try Document.parse(testing.allocator, "abcde", .{ .limits = .{ .input = .fromRaw(5) } });
     at_limit.deinit();
 }
 
 fn parseOnce(gpa: std.mem.Allocator, text: []const u8) !void {
-    var document = try Document.parse(gpa, .init(text), .{});
+    var document = try Document.parse(gpa, text, .{});
     document.deinit();
 }
 
@@ -336,7 +336,7 @@ test "parse frees everything at every failing allocation" {
 
 /// The work the pass took on `text`, held to a constant per byte.
 fn expectLinear(gpa: std.mem.Allocator, text: []const u8, limits: Limits) !void {
-    var document = try Document.parse(gpa, .init(text), .{ .limits = limits });
+    var document = try Document.parse(gpa, text, .{ .limits = limits });
     defer document.deinit();
     const work = document.stats().work;
     if (work > 4 * text.len + 16) {

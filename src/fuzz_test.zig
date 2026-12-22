@@ -49,7 +49,7 @@ fn inside(inner: Span, outer: Span) bool {
 }
 
 /// What a drain saw: the bytes reference links reproduced, and the work.
-const Drained = struct { reproduced: aegis.units.Bytes(u64), work: u64, refused: bool };
+const Drained = struct { reproduced: aegis.units.Bytes(u64), work: u64, refusal: ?Limits.Diagnostics };
 
 /// Drains `document`'s events through every check, writing them as HTML
 /// on the way: the writer reads the same stream.
@@ -64,13 +64,16 @@ fn drain(document: *const Document, text: []const u8) !Drained {
     var last_start: Span.Offset = .fromRaw(0);
     var reproduced: aegis.units.Bytes(u64) = .fromRaw(0);
     const length: Span.Offset = .fromRaw(@intCast(text.len));
-    var refused = false;
     while (true) {
+        try testing.expectEqual(null, events.refusal());
         const next = events.next() catch |err| switch (err) {
             error.ExpansionTooLarge => {
-                refused = true;
-                // Every later call refuses too.
+                const refusal = events.refusal() orelse return error.TestExpectedRefusal;
+                try testing.expectEqual(Limits.Limit.expansion, refusal.limit);
+                try testing.expect(refusal.offset.compare(length) == .lt);
+                // Every later call refuses too, at the same place.
                 try testing.expectError(error.ExpansionTooLarge, events.next());
+                try testing.expectEqual(refusal, events.refusal());
                 break;
             },
         };
@@ -118,8 +121,8 @@ fn drain(document: *const Document, text: []const u8) !Drained {
             },
         }
     }
-    if (!refused) try testing.expectEqual(0, depth);
-    return .{ .reproduced = reproduced, .work = events.work(), .refused = refused };
+    if (events.refusal() == null) try testing.expectEqual(0, depth);
+    return .{ .reproduced = reproduced, .work = events.work(), .refusal = events.refusal() };
 }
 
 /// Writes `document` as HTML, safe and unsafe: neither may fail but at
@@ -199,14 +202,14 @@ fn browserStart(value: []const u8, buffer: *[32]u8) []const u8 {
 fn check(text: []const u8, extensions: Extensions, limit: u32) !void {
     const gpa = testing.allocator;
     const open_limits: Limits = .{ .depth = .literal(1024), .expansion = .fromRaw(std.math.maxInt(u32)) };
-    var document = Document.parse(gpa, .init(text), .{ .extensions = extensions, .limits = open_limits }) catch |err| switch (err) {
+    var document = Document.parse(gpa, text, .{ .extensions = extensions, .limits = open_limits }) catch |err| switch (err) {
         // Only a limit refuses, and these inputs pass none but depth.
         error.TooDeep => return,
         else => |e| return e,
     };
     defer document.deinit();
     const free = try drain(&document, text);
-    try testing.expect(!free.refused);
+    try testing.expectEqual(null, free.refusal);
     const work = document.stats().work + free.work;
     if (work > 48 * text.len + 1024) {
         std.log.err("{d} steps over {d} bytes", .{ work, text.len });
@@ -216,12 +219,10 @@ fn check(text: []const u8, extensions: Extensions, limit: u32) !void {
 
     var limits = open_limits;
     limits.expansion = .fromRaw(limit);
-    var diagnostic: Limits.Diagnostic = undefined;
-    var limited = try Document.parse(gpa, .init(text), .{ .extensions = extensions, .limits = limits, .diagnostics = &diagnostic });
+    var limited = try Document.parse(gpa, text, .{ .extensions = extensions, .limits = limits });
     defer limited.deinit();
     const bounded = try drain(&limited, text);
-    try testing.expectEqual(free.reproduced.compare(.fromRaw(limit)) == .gt, bounded.refused);
-    if (bounded.refused) try testing.expectEqual(Limits.Limit.expansion, diagnostic.limit);
+    try testing.expectEqual(free.reproduced.compare(.fromRaw(limit)) == .gt, bounded.refusal != null);
 }
 
 fn one(_: void, case: *shakedown.Case) anyerror!void {
@@ -256,7 +257,7 @@ fn schemes(_: void, case: *shakedown.Case) anyerror!void {
         }
     }
     try w.print("x{s}\n", .{closing});
-    var document = try Document.parse(testing.allocator, .init(w.buffered()), .{ .extensions = extensionsFrom(s) });
+    var document = try Document.parse(testing.allocator, w.buffered(), .{ .extensions = extensionsFrom(s) });
     defer document.deinit();
     try write(&document);
 }

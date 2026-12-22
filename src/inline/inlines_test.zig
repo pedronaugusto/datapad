@@ -247,8 +247,7 @@ const Limits = @import("../Limits.zig");
 
 test "a definition reproduced past the expansion limit stops the events, there and after" {
     const text = "[a] [a] [a]\n\n[a]: /0123456789 't'\n";
-    var diagnostic: Limits.Diagnostic = .{};
-    var document = try Document.parse(std.testing.allocator, .init(text), .{ .limits = .{ .expansion = .fromRaw(25) }, .diagnostics = &diagnostic });
+    var document = try Document.parse(std.testing.allocator, text, .{ .limits = .{ .expansion = .fromRaw(25) } });
     defer document.deinit();
     var events = try Events.init(std.testing.allocator, &document);
     defer events.deinit();
@@ -259,14 +258,67 @@ test "a definition reproduced past the expansion limit stops the events, there a
     } else |err| try std.testing.expectEqual(error.ExpansionTooLarge, err);
     // Each use reproduces 12 bytes: the third passes 25.
     try std.testing.expectEqual(2, links);
-    try std.testing.expectEqual(.expansion, diagnostic.limit);
-    try std.testing.expectEqual(8, diagnostic.offset.raw());
     try std.testing.expectError(error.ExpansionTooLarge, events.next());
+}
+
+/// Two uses of a definition of 12 bytes, the second past `one_use`: at byte 4.
+const two_uses = "[a] [a]\n\n[a]: /0123456789 't'\n";
+const one_use: Limits = .{ .expansion = .fromRaw(12) };
+const second_use: Limits.Diagnostics = .{ .offset = .fromRaw(4), .limit = .expansion };
+
+/// Reads `events` to the refusal it must meet, `refusal` null until then.
+fn readToRefusal(events: *Events) !void {
+    while (events.next()) |maybe| {
+        if (maybe == null) return error.TestExpectedRefusal;
+        try std.testing.expectEqual(null, events.refusal());
+    } else |err| try std.testing.expectEqual(error.ExpansionTooLarge, err);
+}
+
+test "refusal is null until next refuses, and stays" {
+    var document = try Document.parse(std.testing.allocator, two_uses, .{ .limits = one_use });
+    defer document.deinit();
+    var events = try Events.init(std.testing.allocator, &document);
+    defer events.deinit();
+    try std.testing.expectEqual(null, events.refusal());
+    try readToRefusal(&events);
+    try std.testing.expectEqual(second_use, events.refusal());
+    try std.testing.expectError(error.ExpansionTooLarge, events.next());
+    try std.testing.expectEqual(second_use, events.refusal());
+}
+
+test "two streams over one document each keep their own refusal" {
+    var document = try Document.parse(std.testing.allocator, two_uses, .{ .limits = one_use });
+    defer document.deinit();
+    var first = try Events.init(std.testing.allocator, &document);
+    defer first.deinit();
+    var second = try Events.init(std.testing.allocator, &document);
+    defer second.deinit();
+    try readToRefusal(&first);
+    try std.testing.expectEqual(second_use, first.refusal());
+    try std.testing.expectEqual(null, second.refusal());
+    try readToRefusal(&second);
+    try std.testing.expectEqual(second_use, second.refusal());
+}
+
+test "a document keeps nothing of its options' pointers" {
+    var memory: Limits.Diagnostics = .{};
+    var document = parsed: {
+        const options: Document.Options = .{ .limits = one_use, .diagnostics = &memory };
+        break :parsed try Document.parse(std.testing.allocator, two_uses, options);
+    };
+    defer document.deinit();
+    // `parse` returned: the memory is its owner's, who puts something else there.
+    const reused: Limits.Diagnostics = .{ .offset = .fromRaw(77), .limit = .blocks };
+    memory = reused;
+    var events = try Events.init(std.testing.allocator, &document);
+    defer events.deinit();
+    try readToRefusal(&events);
+    try std.testing.expectEqual(reused, memory);
 }
 
 /// `text`'s events, counted, in memory exactly `Events.memory` bytes.
 fn countEvents(text: []const u8) !usize {
-    var document = try Document.parse(std.testing.allocator, .init(text), .{});
+    var document = try Document.parse(std.testing.allocator, text, .{});
     defer document.deinit();
     const buffer = try std.testing.allocator.alloc(u8, Events.memory(&document));
     defer std.testing.allocator.free(buffer);

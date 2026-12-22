@@ -15,7 +15,7 @@ const matter: Document.Options = .{ .extensions = .{ .front_matter = true } };
 
 fn expectHtml(markdown: []const u8, options: Document.Options, want: []const u8) !void {
     const gpa = testing.allocator;
-    var document = try Document.parse(gpa, .init(markdown), options);
+    var document = try Document.parse(gpa, markdown, options);
     defer document.deinit();
     var events = try Events.init(gpa, &document);
     defer events.deinit();
@@ -79,7 +79,7 @@ test "a label is read as a link's text, and may run over lines" {
 
 test "a wikilink's spans: the link from `[[` to `]]`, its target inside" {
     const text = "x [[t|l]] ![[i]]";
-    var document = try Document.parse(testing.allocator, .init(text), wiki);
+    var document = try Document.parse(testing.allocator, text, wiki);
     defer document.deinit();
     var events = try Events.init(testing.allocator, &document);
     defer events.deinit();
@@ -113,7 +113,7 @@ test "not a wikilink: the extension off, an empty or blank target, a target over
         \\
     );
     for ([_][]const u8{ "[[]]", "[[ ]]", "[[a\nb]]", "[[a|]]", "[[a[b]]", "[[a]b]]", "[[a", "[[a] ]" }) |text| {
-        var document = try Document.parse(testing.allocator, .init(text), wiki);
+        var document = try Document.parse(testing.allocator, text, wiki);
         defer document.deinit();
         var events = try Events.init(testing.allocator, &document);
         defer events.deinit();
@@ -186,7 +186,7 @@ test "front matter: one block, its body's lines its content, the rest Markdown" 
 
 test "front matter's spans, its body and its language through Document.frontMatter" {
     const text = "---\r\nat: 2026-11-16\r\nabout: [x]\r\n...\r\nBody\r\n";
-    var document = try Document.parse(testing.allocator, .init(text), matter);
+    var document = try Document.parse(testing.allocator, text, matter);
     defer document.deinit();
     const f = document.frontMatter().?;
     try testing.expectEqual(.yaml, f.format);
@@ -195,7 +195,7 @@ test "front matter's spans, its body and its language through Document.frontMatt
     // Lines are counted through it: the paragraph is on line 5.
     try testing.expectEqual(Document.Position{ .line = 5, .column = 1 }, document.lineOf(document.blocks()[1].span.start));
 
-    var empty = try Document.parse(testing.allocator, .init("---\n---\nx\n"), matter);
+    var empty = try Document.parse(testing.allocator, "---\n---\nx\n", matter);
     defer empty.deinit();
     const e = empty.frontMatter().?;
     try testing.expectEqual(@as(u32, 4), e.body.start.raw());
@@ -222,7 +222,7 @@ test "no front matter: the extension off, unclosed, or not at the start" {
         \\  |a
         \\
     );
-    var document = try Document.parse(testing.allocator, .init("# x\n"), matter);
+    var document = try Document.parse(testing.allocator, "# x\n", matter);
     defer document.deinit();
     try testing.expect(document.frontMatter() == null);
 }
@@ -233,7 +233,7 @@ test "the HTML writer leaves front matter out" {
 
 test "a destination is written as the URL it means: escapes and references resolved, nothing escaped for HTML" {
     const text = "[a](/q?x=1&amp;y=\\*2) <me@example.com> www.example.com/p <http://e.com/\"&> [[a\"<b>]]\n";
-    var document = try Document.parse(testing.allocator, .init(text), .{ .extensions = .{ .autolinks = true, .wikilinks = true } });
+    var document = try Document.parse(testing.allocator, text, .{ .extensions = .{ .autolinks = true, .wikilinks = true } });
     defer document.deinit();
     var events = try Events.init(testing.allocator, &document);
     defer events.deinit();

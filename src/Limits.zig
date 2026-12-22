@@ -13,7 +13,7 @@ pub const Limit = enum { input, depth, blocks, references, expansion };
 
 /// Where a refusal met its limit: the offset in the text (for `input`, the
 /// limit itself), and which.
-pub const Diagnostic = struct {
+pub const Diagnostics = struct {
     offset: Span.Offset = .fromRaw(0),
     limit: Limit = .input,
 };

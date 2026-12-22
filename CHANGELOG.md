@@ -6,8 +6,22 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Document.parse` takes `[]const u8`: `Document.parse(gpa, text, options)` where it was
+  `Document.parse(gpa, .init(text), options)`. The text is borrowed until `deinit`, as before.
+- `Document.diagnostics` is gone; an expansion refusal is `Events.refusal()`, and `Document.Options.diagnostics` is
+  filled by `parse` alone.
+- `Limits.Diagnostic` is `Limits.Diagnostics`.
+
+### Added
+
+- `Events.refusal`: where `next` met `Limits.expansion`, once it has; null before. Two streams over one document each
+  keep their own.
+
 ### Fixed
 
+- A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.
 - `Document.parse` frees its label table once when memory runs out as it finishes a text that holds a link reference
   definition: it freed it twice.
 

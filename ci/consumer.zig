@@ -7,7 +7,7 @@ const datapad = @import("datapad");
 
 pub fn main(init: std.process.Init) !void {
     const page = "# Notes\n\nSee [the spec](https://spec.commonmark.org/).\n";
-    var document = try datapad.Document.parse(init.gpa, .init(page), .{});
+    var document = try datapad.Document.parse(init.gpa, page, .{});
     defer document.deinit();
     var events = try datapad.Events.init(init.gpa, &document);
     defer events.deinit();

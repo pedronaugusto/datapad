@@ -39,7 +39,7 @@ pub fn write(w: *std.Io.Writer, document: *const Document) std.Io.Writer.Error!v
 /// `text` parsed with `options` and dumped.
 pub fn expect(text: []const u8, options: Document.Options, expected: []const u8) !void {
     const testing = std.testing;
-    var document = try Document.parse(testing.allocator, .init(text), options);
+    var document = try Document.parse(testing.allocator, text, options);
     defer document.deinit();
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
