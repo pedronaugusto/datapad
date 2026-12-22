@@ -131,7 +131,7 @@ pub fn next(e: *Events) error{ExpansionTooLarge}!?Event {
 }
 
 /// Where `next` met `Limits.expansion`, once it has: the start of the link
-/// that passed it. Null before.
+/// or image it refused to give. Null before.
 pub fn refusal(e: *const Events) ?Limits.Diagnostics {
     return e.refused;
 }
