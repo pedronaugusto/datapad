@@ -69,7 +69,7 @@ Emphasis is matched by the spec's delimiter algorithm and links by its bracket
 stack. Then the items are given out as events.
 
 Nothing recurses. `Events` allocates once, sized by the block pass from the
-largest leaf, or takes the caller's buffer; `next` and the writer allocate
+largest leaf, the deepest container and the widest table, or takes the caller's buffer; `next` and the writer allocate
 nothing. `html.render` is both passes and the writer in one call, and frees what
 they allocated before it returns.
 
@@ -113,6 +113,10 @@ construct linear:
   are trimmed.
 - Wikilinks: the scan for `]]` stops at the first bracket, so each byte is read
   for one `[[` at most.
+- Tables: the delimiter row is read once, into the iterator's memory, and a row
+  no further than its table's columns. The empty cells a short row is given
+  (GFM) are bytes of no text, so they are not linear in it: `Limits.cells`
+  bounds them.
 - Blank lines: a line whose rest is blank walks the open lists and items the same
   way whatever its bytes, so the walk is taken in one step while the open blocks
   are unchanged (a generation count says so); runs of blank lines under deep
@@ -122,7 +126,8 @@ construct linear:
 
 The text is any bytes, and every limit is checked by the block pass with a named
 error and its offset: input length, container depth (the stack is memory a
-document controls), blocks and definitions. The bytes reference links reproduce
+document controls), blocks, definitions and the empty cells tables give their
+short rows (cmark-gfm's bound, 512Ki by default). The bytes reference links reproduce
 in output cannot be known before the inline pass, so `Events.next` counts them as
 each link resolves and refuses past `Limits.expansion`, then on every later call.
 

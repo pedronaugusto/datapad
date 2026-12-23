@@ -273,6 +273,27 @@ test "GFM tables: rows that each read against the header once" {
     try expectCase("tables", text, .{ .tables = true }, .{}, want);
 }
 
+test "GFM tables: a delimiter row read once, and the cells short rows lack refused past their limit" {
+    const gpa = testing.allocator;
+    {
+        const n = 15000;
+        const text = try join(gpa, &.{ .{ "a\n|", 1 }, .{ "-", 2 * n }, .{ "|\n", 1 }, .{ "b\n", n } });
+        defer gpa.free(text);
+        const want = try join(gpa, &.{ .{ "<table>\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>\n", 1 }, .{ "<tr>\n<td>b</td>\n</tr>\n", n }, .{ "</tbody>\n</table>\n", 1 } });
+        defer gpa.free(want);
+        try expectCase("a wide delimiter row", text, .gfm, .{}, want);
+    }
+    {
+        // Each row of one cell is given 1999 more: 262 rows of them fit the limit, and the next, at byte 8002 + 2 * 262, does not.
+        const text = try join(gpa, &.{ .{ "a|", 2000 }, .{ "\n", 1 }, .{ "-|", 2000 }, .{ "\n", 1 }, .{ "a\n", 4000 } });
+        defer gpa.free(text);
+        var diagnostics: Limits.Diagnostics = undefined;
+        try testing.expectError(error.TooManyCells, Document.parse(gpa, text, .{ .diagnostics = &diagnostics }));
+        try testing.expectEqual(Limits.Limit.cells, diagnostics.limit);
+        try testing.expectEqual(@as(u32, 8526), diagnostics.offset.raw());
+    }
+}
+
 test "datapad's own shapes: wikilinks, extended autolinks, front matter" {
     const gpa = testing.allocator;
     const n = 8000;

@@ -13,6 +13,9 @@ follow [Semantic Versioning](https://semver.org/).
 - `Document.diagnostics` is gone; an expansion refusal is `Events.refusal()`, and `Document.Options.diagnostics` is
   filled by `parse` alone.
 - `Limits.Diagnostic` is `Limits.Diagnostics`.
+- `Limits.cells` bounds the empty cells a document's tables give the rows that lack them, 524,288 by default: past it
+  `Document.parse` refuses with `error.TooManyCells`, a new member of `Document.ParseError`, and `Limits.Limit` has
+  `cells`. A `switch` over either names the new one; raise the limit to parse a wider table of short rows.
 - `datapad.Options`, a second options type beside `Document.Options` that no function takes, is gone;
   `datapad.Extensions` stays.
 
@@ -32,6 +35,7 @@ follow [Semantic Versioning](https://semver.org/).
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,
   as cmark-gfm reads it. No bare URL is a link while a bracket still open can make a link or an image.
+- A table's delimiter row is read once, not again for each row.
 - Images nested in one another are read in time linear in their length, and so are domains that an underscore makes no
   link (`www.a_` repeated).
 - The tagfilter writes a disallowed tag as text where a line ending follows its name, as it does before any other

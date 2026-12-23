@@ -101,14 +101,15 @@ off unless asked for:
 ## Limits
 
 Markdown has no invalid document, so `parse` refuses only on a limit, each named: the text's length (`input`, 16 MiB
-by default), container nesting (`depth`, 128, at most 1024), blocks and reference definitions. Given
+by default), container nesting (`depth`, 128, at most 1024), blocks, reference definitions and the empty cells tables
+give the rows that lack them (`cells`, 524,288: a row is as wide as its header, however little it writes). Given
 `Document.Options.diagnostics`, it says which and at what offset, and keeps no pointer to it. One limit the block pass
 cannot decide: the bytes reference links reproduce in output (`expansion`, 64 MiB), which `next` counts as each
 resolves and refuses past with `ExpansionTooLarge`; `Events.refusal` says where.
 
-Nothing recurses, and the work is linear in the text: the block pass's steps (`Document.stats`) and the inline
-pass's (`Events.work`), every scan's bytes counted, stay within a fixed number per input byte on the inputs that make
-Markdown parsers slow.
+Nothing recurses, and the work is linear in the text and the empty cells of its tables: the block pass's steps
+(`Document.stats`) and the inline pass's (`Events.work`), every scan's bytes counted, stay within a fixed number per
+input byte on the inputs that make Markdown parsers slow.
 
 ## HTML
 
@@ -134,7 +135,7 @@ heading slugs, and reading files.
 examples, and every one of the GFM spec's 24 extension examples, read from the specs as they are published and
 compared byte for byte.
 
-cmark's and cmark-gfm's pathological inputs, 26 of them, and 10 shapes of datapad's own extensions are held to a
+cmark's and cmark-gfm's pathological inputs, 26 of them, and 13 shapes of datapad's own are held to a
 bound of 48 steps per input byte, and each to the HTML cmark's test expects. Properties over generated Markdown hold
 the block table's and the stream's guarantees under every set of extensions, and a fuzz target over any bytes, or
 Markdown mutated, holds every span, nesting, order, the work bound, and the expansion limit refusing exactly when a

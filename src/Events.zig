@@ -29,6 +29,8 @@ gpa: ?std.mem.Allocator,
 buffer: []u8,
 /// The containers open, by block index.
 stack: []u32,
+/// An open table's alignments, one for each of its columns.
+alignments: []event.Alignment,
 depth: u32 = 0,
 /// The next block of the table.
 block: u32 = 0,
@@ -40,12 +42,11 @@ state: State = .blocks,
 line: u32 = 0,
 spaced: bool = false,
 /// In a table: the row being given out (a line index), what of it, the
-/// column, the row's cells and the delimiter row's, and the cell open.
+/// column, the row's cells, and the cell open.
 row: u32 = 0,
 part: TablePart = .head_enter,
 column: u32 = 0,
 cells: leaves.Cells = undefined,
-aligns: leaves.Cells = undefined,
 cell: Node = .{ .table_cell = .none },
 cell_span: Span = .init(0, 0),
 scratch: []align(Leaf.Memory.alignment) u8,
@@ -63,25 +64,32 @@ pub const State = enum { blocks, inlines, lines, exit_leaf, table };
 /// Where in a table `next` is.
 pub const TablePart = enum { head_enter, row_enter, cell_enter, cell_inlines, cell_exit, row_exit, head_exit, table_exit };
 
-/// The containers open, by block index, as deep as the document nests.
-const Stack = aegis.parts.Block(struct { stack: []u32 });
+/// What is open at once: the containers, by block index, as deep as the
+/// document nests, and a table's alignments, as many as the widest has
+/// columns.
+const Open = aegis.parts.Block(struct { stack: []u32, alignments: []event.Alignment });
 
-fn deepest(document: *const Document) u32 {
-    var most: u32 = 0;
-    for (document.blocks()) |b| most = @max(most, b.depth);
-    return most + 1;
+fn counts(document: *const Document) Open.Counts {
+    var depth: usize = 0;
+    var columns: usize = 0;
+    for (document.blocks()) |b| {
+        depth = @max(depth, b.depth);
+        if (b.kind == .table) columns = @max(columns, b.data.table);
+    }
+    return .{ .stack = depth + 1, .alignments = columns };
 }
 
-/// The bytes `initBuffer` needs for `document`: the container stack and a
-/// leaf's inline pass, sized by the largest leaf the block pass measured.
+/// The bytes `initBuffer` needs for `document`: the container stack, the
+/// widest table's alignments and a leaf's inline pass, sized by the largest
+/// leaf the block pass measured.
 /// `maxInt(usize)` when they pass the address space.
 pub fn memory(document: *const Document) usize {
     const plan = Leaf.Memory.plan(Leaf.counts(document.stats().largest_leaf));
     const leaf = plan.size() catch return std.math.maxInt(usize);
-    const stack = Stack.plan(.{ .stack = deepest(document) }).size() catch return std.math.maxInt(usize);
+    const open = Open.plan(counts(document)).size() catch return std.math.maxInt(usize);
     // Room to align each part where the buffer does not.
-    const padding: aegis.units.Bytes(usize) = .fromRaw(Stack.alignment - 1 + Leaf.Memory.alignment - 1);
-    const both = leaf.add(stack) catch return std.math.maxInt(usize);
+    const padding: aegis.units.Bytes(usize) = .fromRaw(Open.alignment - 1 + Leaf.Memory.alignment - 1);
+    const both = leaf.add(open) catch return std.math.maxInt(usize);
     return (both.add(padding) catch return std.math.maxInt(usize)).raw();
 }
 
@@ -97,16 +105,17 @@ pub fn init(gpa: std.mem.Allocator, document: *const Document) error{OutOfMemory
 /// memory(document)`, checked in every build.
 pub fn initBuffer(document: *const Document, buffer: []u8) Events {
     aegis.assert.invariant(buffer.len >= memory(document), "the buffer holds memory(document) bytes");
-    const words = std.mem.alignInSlice(buffer, Stack.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
-    const plan = Stack.plan(.{ .stack = deepest(document) });
-    const stack_bytes = (plan.size() catch aegis.assert.never("memory(document) measured the stack")).raw();
-    const stack = plan.fit(words) catch aegis.assert.never("memory(document) holds the stack");
-    const scratch = std.mem.alignInSlice(words[stack_bytes..], Leaf.Memory.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
+    const words = std.mem.alignInSlice(buffer, Open.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
+    const plan = Open.plan(counts(document));
+    const open_bytes = (plan.size() catch aegis.assert.never("memory(document) measured what is open")).raw();
+    const open = (plan.fit(words) catch aegis.assert.never("memory(document) holds what is open")).parts();
+    const scratch = std.mem.alignInSlice(words[open_bytes..], Leaf.Memory.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
     return .{
         .document = document,
         .gpa = null,
         .buffer = buffer,
-        .stack = stack.parts().stack,
+        .stack = open.stack,
+        .alignments = open.alignments,
         .scratch = scratch,
         .expansion = .{ .limit = document.limits.expansion.raw() },
     };
@@ -137,7 +146,8 @@ pub fn refusal(e: *const Events) ?Limits.Diagnostics {
 }
 
 /// The steps the inline pass has taken over the leaves given out so far:
-/// every byte and item it read, each scan's bytes included. With the block
+/// every byte and item it read, each scan's bytes and each empty cell a
+/// table's row was given included. With the block
 /// pass's (`Document.stats`), what the pathological tests hold to a bound
 /// per input byte, so a construct that rescans fails them where a timing
 /// would vary.
@@ -225,6 +235,13 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
     const columns = b.data.table;
     while (true) switch (e.part) {
         .head_enter => {
+            const delimiter_row = lines[1].of(text);
+            var delimiters: leaves.Cells = .init(delimiter_row);
+            for (e.alignments[0..columns]) |*a| {
+                const c = delimiters.next() orelse aegis.assert.never("the delimiter row has a cell for each column");
+                a.* = alignment(delimiter_row[c.start..c.end]);
+            }
+            e.inline_work += delimiter_row.len;
             e.part = .row_enter;
             return .{ .span = .init(lines[0].start, lines[0].end), .kind = .{ .enter = .table_head } };
         },
@@ -235,7 +252,7 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
             }
             const l = lines[e.row];
             e.cells = .init(l.of(text));
-            e.aligns = .init(lines[1].of(text));
+            e.inline_work += l.end - l.start;
             e.column = 0;
             e.part = .cell_enter;
             return .{ .span = .init(l.start, l.end), .kind = .{ .enter = .table_row } };
@@ -246,15 +263,15 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
                 continue;
             }
             const l = lines[e.row];
-            const delimiter = e.aligns.next() orelse aegis.assert.never("the delimiter row has a cell for each column");
-            e.cell = .{ .table_cell = alignment(lines[1].of(text)[delimiter.start..delimiter.end]) };
+            e.cell = .{ .table_cell = e.alignments[e.column] };
             if (e.cells.next()) |c| {
                 const line: [1]Block.Line = .{.{ .start = l.start + @as(u32, @intCast(c.start)), .end = l.start + @as(u32, @intCast(c.end)) }};
                 const block = Leaf.Memory.plan(Leaf.counts(c.end - c.start + 1)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
                 e.leaf = Leaf.read(block, e.document, &line, &e.expansion, false, &e.inline_work);
                 e.cell_span = .init(line[0].start, line[0].end);
             } else {
-                // A cell the row lacks: empty, at the row's end.
+                // A cell the row lacks: empty, at the row's end. `Limits.cells` bounds them.
+                e.inline_work += 1;
                 e.leaf = .empty;
                 e.cell_span = .init(l.end, l.end);
             }

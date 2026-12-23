@@ -4,12 +4,13 @@
 const aegis = @import("aegis");
 const Span = @import("Span.zig");
 
-/// The domains a count of blocks and of references belongs to.
+/// The domains a count of blocks, of references and of cells belongs to.
 pub const Block = struct {};
 pub const Reference = struct {};
+pub const Cell = struct {};
 
 /// Which limit a refusal met.
-pub const Limit = enum { input, depth, blocks, references, expansion };
+pub const Limit = enum { input, depth, blocks, references, cells, expansion };
 
 /// Where a refusal met its limit: the offset in the text (for `input`, the
 /// limit itself), and which.
@@ -26,6 +27,10 @@ depth: aegis.int.Ranged(u16, 1, 1024) = .literal(128),
 blocks: aegis.units.Count(Block, u32) = .fromRaw(1 << 20),
 /// Link reference definitions one document may hold.
 references: aegis.units.Count(Reference, u32) = .fromRaw(1 << 16),
+/// Empty cells one document's tables may give the rows that lack them: a
+/// row has as many cells as its table's header (GFM), however few it
+/// writes, so a short row's events are as many as the header is wide.
+cells: aegis.units.Count(Cell, u32) = .fromRaw(1 << 19),
 /// Bytes reference links may reproduce in the output (a definition's
 /// destination and title, counted at each use): a small definition used a
 /// million times is Markdown's billion laughs.

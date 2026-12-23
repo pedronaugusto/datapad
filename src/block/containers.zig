@@ -20,7 +20,7 @@ const Allocator = std.mem.Allocator;
 const Reference = references.Reference;
 
 /// `parse`'s refusals, each a limit (`Limits`).
-pub const Error = error{ OutOfMemory, InputTooLong, TooDeep, TooManyBlocks, TooManyReferences };
+pub const Error = error{ OutOfMemory, InputTooLong, TooDeep, TooManyBlocks, TooManyReferences, TooManyCells };
 
 /// What the pass made, each slice the caller's to free with `deinit`.
 pub const Tables = struct {
@@ -166,6 +166,8 @@ const Pass = struct {
     /// The lines of the paragraph whose definitions are being read.
     paragraph: []const Block.Line = &.{},
     largest_leaf: u32 = 0,
+    /// The empty cells the tables' rows so far were given, against the limit.
+    filled: aegis.units.Count(Limits.Cell, u32) = .fromRaw(0),
     work: u64 = 0,
 
     // The line being read: where it starts in the text, its bytes without
@@ -395,6 +397,7 @@ const Pass = struct {
             const kind = p.stack.items[container].kind;
             switch (kind) {
                 .paragraph, .code_block, .html_block, .table => if (!p.consumed) {
+                    if (kind == .table) try p.fillRow();
                     try p.addLine();
                     if (kind == .code_block and p.tip().fenced) p.touch();
                     if (kind == .html_block and p.tip().html.widen(u8) <= 5 and leaves.htmlEnd(p.tip().html, p.line[p.offset..])) {
@@ -593,6 +596,17 @@ const Pass = struct {
         p.toLineEnd();
         p.consumed = true;
         return true;
+    }
+
+    /// Counts the empty cells the table's row at the place reached is given,
+    /// one for each column it lacks.
+    fn fillRow(p: *Pass) Error!void {
+        const at = p.line_start + p.offset;
+        const row = p.line[p.offset..];
+        p.work += row.len;
+        const columns: usize = p.record().data.table;
+        p.filled = p.filled.add(.fromRaw(@intCast(columns -| leaves.Cells.count(row)))) catch return p.fail(.cells, at, error.TooManyCells);
+        if (p.filled.compare(p.limits.cells) == .gt) return p.fail(.cells, at, error.TooManyCells);
     }
 
     const ListMarker = struct { ordered: bool, start: u32, char: u8, content: u32 };

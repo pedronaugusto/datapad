@@ -316,11 +316,18 @@ test "limits: each refusal named, at its offset" {
     try testing.expectError(error.TooManyReferences, Document.parse(testing.allocator, "[a]: /a\n[b]: /b\n", .{ .limits = .{ .references = .fromRaw(1) }, .diagnostics = &diagnostics }));
     try testing.expectEqual(.references, diagnostics.limit);
     try testing.expectEqual(8, diagnostics.offset.raw());
+    // The first row lacks one cell and the second another: two, where the limit is one.
+    const short_rows = "a|b\n-|-\nc\nd\n";
+    try testing.expectError(error.TooManyCells, Document.parse(testing.allocator, short_rows, .{ .limits = .{ .cells = .fromRaw(1) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(.cells, diagnostics.limit);
+    try testing.expectEqual(10, diagnostics.offset.raw());
     try testing.expectError(error.InputTooLong, Document.parse(testing.allocator, "abcdef", .{ .limits = .{ .input = .fromRaw(5) }, .diagnostics = &diagnostics }));
     try testing.expectEqual(.input, diagnostics.limit);
     // At the limits, the same texts parse.
     var at_limit = try Document.parse(testing.allocator, "abcde", .{ .limits = .{ .input = .fromRaw(5) } });
     at_limit.deinit();
+    var filled = try Document.parse(testing.allocator, short_rows, .{ .limits = .{ .cells = .fromRaw(2) } });
+    filled.deinit();
 }
 
 fn parseOnce(gpa: std.mem.Allocator, text: []const u8) !void {
