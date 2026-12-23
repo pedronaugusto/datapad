@@ -30,6 +30,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
+- The tagfilter writes a disallowed tag as text where a line ending follows its name, as it does before any other
+  whitespace.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.
 - `Document.parse` frees its label table once when memory runs out as it finishes a text that holds a link reference
   definition: it freed it twice.

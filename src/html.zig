@@ -383,14 +383,15 @@ fn exit(s: *State, n: Events.Node) Error!void {
 const disallowed_tags = [_][]const u8{ "title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "script", "plaintext" };
 
 /// Whether `at` (from a `<`) opens or closes a disallowed tag: its name,
-/// in any case, then whitespace, `>` or `/>`.
+/// in any case, then whitespace, `>` or `/>`. Raw HTML comes a line at a
+/// time, so where `at` ends its line does, which is whitespace.
 fn disallowed(at: []const u8) bool {
     var i: usize = 1;
     if (i < at.len and at[i] == '/') i += 1;
     for (disallowed_tags) |name| {
         if (at.len < i + name.len or !std.ascii.eqlIgnoreCase(at[i..][0..name.len], name)) continue;
         const rest = at[i + name.len ..];
-        if (rest.len == 0) return false;
+        if (rest.len == 0) return true;
         return switch (rest[0]) {
             ' ', '\t', '\n', '\r', 0x0C, '>' => true,
             '/' => rest.len > 1 and rest[1] == '>',
@@ -578,6 +579,14 @@ fn expectRendered(want: []const u8, text: []const u8, options: RenderOptions) !v
     defer out.deinit();
     try render(testing.allocator, &out.writer, text, options);
     try testing.expectEqualStrings(want, out.written());
+}
+
+test "the tagfilter writes a disallowed tag as text where its name ends its line" {
+    const unsafe: RenderOptions = .{ .html = .{ .unsafe = true } };
+    try expectRendered("&lt;script\nsrc=\"x\">\n&lt;/script>\n", "<script\nsrc=\"x\">\n</script>\n", unsafe);
+    try expectRendered("<p>a &lt;STYLE\nid=\"x\">b&lt;/style></p>\n", "a <STYLE\nid=\"x\">b</style>\n", unsafe);
+    // A longer name is another tag.
+    try expectRendered("<p>a <scripts\nid=\"x\"></p>\n", "a <scripts\nid=\"x\">\n", unsafe);
 }
 
 test "a title over lines is its lines, without what their containers put before them" {
