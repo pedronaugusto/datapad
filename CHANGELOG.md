@@ -42,6 +42,8 @@ follow [Semantic Versioning](https://semver.org/).
   link (`www.a_` repeated).
 - The tagfilter writes a disallowed tag as text where a line ending follows its name, as it does before any other
   whitespace.
+- Blank lines in a code block or an HTML block inside deeply nested lists cost their length, not their length times the
+  depth.
 - A list item that starts with a heading is no task list item: `- # [ ] plan` is a heading of the text `[ ] plan`, as
   GFM reads a task marker in a paragraph alone.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.

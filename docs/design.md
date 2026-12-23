@@ -121,7 +121,8 @@ construct linear:
 - Blank lines: a line whose rest is blank walks the open lists and items the same
   way whatever its bytes, so the walk is taken in one step while the open blocks
   are unchanged (a generation count says so); runs of blank lines under deep
-  lists cost their length, not their length times the depth.
+  lists cost their length, not their length times the depth, a code or HTML block
+  open inside them or not.
 
 ## Limits
 

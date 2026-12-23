@@ -192,12 +192,13 @@ const Pass = struct {
     /// Counts every change to the open blocks: one opened, closed, or
     /// turned into another kind.
     generation: u64 = 0,
-    /// The last walk down the open blocks from where a line's rest went
-    /// blank (`from`), where it passed only lists and items: a blank rest
-    /// over the same blocks walks the same, whatever its bytes, so it is
-    /// taken in one step, where walking every open container again for
-    /// each line of a run of blank ones cost the run's length times the
-    /// depth (cmark's "empty lines in deeply nested lists").
+    /// The last walk down the open lists and items from where a line's rest
+    /// went blank (`from`): a blank rest over the same blocks walks the
+    /// same, whatever its bytes, so it is taken in one step, where walking
+    /// every open container again for each line of a run of blank ones cost
+    /// the run's length times the depth (cmark's "empty lines in deeply
+    /// nested lists"). Nothing but a leaf continues below them on a blank
+    /// rest, and it reads each line for itself.
     blank_walk: ?BlankWalk = null,
 
     const BlankWalk = struct { generation: u64, from: usize, container: usize, advanced: bool };
@@ -335,37 +336,34 @@ const Pass = struct {
 
         // The open blocks this line continues.
         var container: usize = 0;
-        // Where the rest of the line went blank, and whether only lists and items were continued since.
-        var blank_from: ?usize = null;
-        var lists_alone = true;
-        var advanced = false;
+        // Once the rest of the line is blank: the lists and items continued since.
+        var walk: ?BlankWalk = null;
         while (container < old_tip) {
             p.findNextNonspace();
             p.work += 1;
-            if (p.blank and blank_from == null) {
+            if (p.blank and walk == null) {
                 if (p.blank_walk) |w| if (w.generation == p.generation and w.from == container) {
+                    walk = w;
                     if (w.advanced) p.advanceNextNonspace();
                     container = w.container;
-                    break;
+                    continue;
                 };
-                blank_from = container;
+                walk = .{ .generation = p.generation, .from = container, .container = container, .advanced = false };
             }
             const kind = p.stack.items[container + 1].kind;
             switch (try p.continues(container + 1)) {
                 .matched => {
                     container += 1;
-                    if (blank_from != null) {
-                        if (kind != .list and kind != .item) lists_alone = false;
-                        if (kind == .item) advanced = true;
-                    }
+                    if (walk) |*w| if (kind == .list or kind == .item) {
+                        w.container = container;
+                        if (kind == .item) w.advanced = true;
+                    };
                 },
                 .failed => break,
                 .line_done => return,
             }
         }
-        if (blank_from) |from| if (lists_alone) {
-            p.blank_walk = .{ .generation = p.generation, .from = from, .container = container, .advanced = advanced };
-        };
+        if (walk) |w| p.blank_walk = w;
         p.all_closed = container == old_tip;
         p.matched = container;
 

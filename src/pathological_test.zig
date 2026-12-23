@@ -219,6 +219,20 @@ test "blocks nested as deep as the limit allows, and refused past it" {
         defer gpa.free(want);
         try expectCase("empty lines in deeply nested lists in blockquote", text, .commonmark, deepest, want);
     }
+    // A leaf that goes on over blank lines, inside every list: what opens it, and its HTML.
+    const open_leaves = [_]struct { name: []const u8, opening: []const u8, enter: []const u8, blank: []const u8, exit: []const u8 }{
+        .{ .name = "empty lines in a fence in deeply nested lists", .opening = "```", .enter = "<pre><code>", .blank = "\n", .exit = "</code></pre>\n" },
+        .{ .name = "empty lines in a comment in deeply nested lists", .opening = "<!--", .enter = "<!-- raw HTML omitted -->\n", .blank = "", .exit = "" },
+        .{ .name = "empty lines after indented code in deeply nested lists", .opening = "    x", .enter = "<pre><code>x\n", .blank = "", .exit = "</code></pre>\n" },
+    };
+    for (open_leaves) |l| {
+        const text = try join(gpa, &.{ .{ "- ", 500 }, .{ l.opening, 1 }, .{ "\n", 30000 } });
+        defer gpa.free(text);
+        // The first line ending is the opening line's.
+        const want = try join(gpa, &.{ .{ "<ul>\n<li>\n", 500 }, .{ l.enter, 1 }, .{ l.blank, 29999 }, .{ l.exit, 1 }, .{ "</li>\n</ul>\n", 500 } });
+        defer gpa.free(want);
+        try expectCase(l.name, text, .commonmark, deepest, want);
+    }
     {
         const text = try join(gpa, &.{ .{ ">", 1000 }, .{ "a*", 25000 } });
         defer gpa.free(text);
