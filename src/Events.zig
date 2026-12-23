@@ -4,7 +4,8 @@
 //! block's and front matter's lines).
 //!
 //! It runs in memory sized once from the document (`memory`): the stack of
-//! containers open, and one leaf's inline pass sized for the largest leaf.
+//! containers open, a table's alignments, and one leaf's inline pass sized
+//! for the longest paragraph, heading or table row.
 //! `next` never allocates, and returns after every event, so a caller on
 //! an `Io` cancels between events.
 const Events = @This();
@@ -80,9 +81,9 @@ fn counts(document: *const Document) Open.Counts {
 }
 
 /// The bytes `initBuffer` needs for `document`: the container stack, the
-/// widest table's alignments and a leaf's inline pass, sized by the largest
-/// leaf the block pass measured.
-/// `maxInt(usize)` when they pass the address space.
+/// widest table's alignments and a leaf's inline pass, sized by the most
+/// bytes it reads at once, which the block pass measured. `maxInt(usize)`
+/// when they pass the address space.
 pub fn memory(document: *const Document) usize {
     const plan = Leaf.Memory.plan(Leaf.counts(document.stats().largest_leaf));
     const leaf = plan.size() catch return std.math.maxInt(usize);

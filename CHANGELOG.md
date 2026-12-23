@@ -35,6 +35,8 @@ follow [Semantic Versioning](https://semver.org/).
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,
   as cmark-gfm reads it. No bare URL is a link while a bracket still open can make a link or an image.
+- `Events.memory` is sized by the longest paragraph, heading or table row: a code block, an HTML block or front matter
+  adds nothing to it, nor do a table's other rows. `Document.Stats.largest_leaf` is that length.
 - A table's delimiter row is read once, not again for each row.
 - Images nested in one another are read in time linear in their length, and so are domains that an underscore makes no
   link (`www.a_` repeated).

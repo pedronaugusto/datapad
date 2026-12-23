@@ -380,6 +380,37 @@ fn countEvents(text: []const u8) !usize {
     return n;
 }
 
+test "events take memory for the longest run of inlines, not for code, HTML, front matter or a table's other rows" {
+    const gpa = std.testing.allocator;
+    const line = "cccccccccccccccccccccccccccccccc\n";
+    const heads = [_]struct { []const u8, []const u8, []const u8 }{
+        .{ "x\n\n```\n", line, "```\n" },
+        .{ "x\n\n    a\n", "    " ++ line, "" },
+        .{ "x\n\n<!--\n", line, "-->\n" },
+        .{ "---\n", line, "---\nx\n" },
+        .{ "| a |\n|---|\n", "| b |\n", "" },
+    };
+    for (heads) |h| {
+        var memories: [2]usize = undefined;
+        for (&memories, [_]usize{ 1, 1000 }) |*memory, n| {
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(gpa);
+            try text.appendSlice(gpa, h[0]);
+            for (0..n) |_| try text.appendSlice(gpa, h[1]);
+            try text.appendSlice(gpa, h[2]);
+            var document = try Document.parse(gpa, text.items, .{ .extensions = .{ .tables = true, .front_matter = true } });
+            defer document.deinit();
+            memory.* = Events.memory(&document);
+            // What it asks for is enough.
+            const buffer = try gpa.alloc(u8, memory.*);
+            defer gpa.free(buffer);
+            var events = Events.initBuffer(&document, buffer);
+            while (try events.next()) |_| {}
+        }
+        try std.testing.expectEqual(memories[0], memories[1]);
+    }
+}
+
 fn repeat(buffer: []u8, piece: []const u8) []const u8 {
     var len: usize = 0;
     while (len + piece.len <= buffer.len) : (len += piece.len) @memcpy(buffer[len..][0..piece.len], piece);

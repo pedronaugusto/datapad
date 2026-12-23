@@ -36,7 +36,7 @@ pub const Tables = struct {
     /// The definitions links resolve to, ordered by key: the first of each
     /// label.
     labels: []u32,
-    /// The most bytes a leaf's lines hold, a line feed counted after each.
+    /// The most bytes the inline pass reads at once (`Pass.measure`).
     largest_leaf: u32,
     /// The steps the pass took: bytes read and blocks continued, opened and
     /// closed. Linear in the text, which the work-bound tests hold it to.
@@ -765,14 +765,25 @@ const Pass = struct {
             .data = .{ .front_matter = f.format },
         };
         try p.blocks.append(p.gpa, b);
-        p.measure(b);
         p.stack.items[0].last_child_end = p.line_number - 1;
     }
 
+    /// The bytes of `b` the inline pass reads at once, a line feed counted
+    /// after each line: a paragraph's or a heading's lines together, a
+    /// table's cells a row at most. No other block has inlines.
     fn measure(p: *Pass, b: Block) void {
         if (b.line_count == 0) return;
+        const lines = p.lines.items[b.first_line..][0..b.line_count];
         var size: u32 = 0;
-        for (p.lines.items[b.first_line..][0..b.line_count]) |l| size += l.end - l.start + l.spaces + 1;
+        switch (b.kind) {
+            .paragraph, .heading => for (lines) |l| {
+                size += l.end - l.start + l.spaces + 1;
+            },
+            .table => for (lines) |l| {
+                size = @max(size, l.end - l.start + 1);
+            },
+            else => return,
+        }
         p.largest_leaf = @max(p.largest_leaf, size);
     }
 

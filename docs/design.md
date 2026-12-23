@@ -69,9 +69,10 @@ Emphasis is matched by the spec's delimiter algorithm and links by its bracket
 stack. Then the items are given out as events.
 
 Nothing recurses. `Events` allocates once, sized by the block pass from the
-largest leaf, the deepest container and the widest table, or takes the caller's buffer; `next` and the writer allocate
-nothing. `html.render` is both passes and the writer in one call, and frees what
-they allocated before it returns.
+longest run of inlines (a paragraph, a heading or a table's row), the deepest
+container and the widest table, or takes the caller's buffer; `next` and the
+writer allocate nothing. `html.render` is both passes and the writer in one
+call, and frees what they allocated before it returns.
 
 ## Positions
 
