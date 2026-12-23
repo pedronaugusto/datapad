@@ -589,6 +589,11 @@ test "the tagfilter writes a disallowed tag as text where its name ends its line
     try expectRendered("<p>a <scripts\nid=\"x\"></p>\n", "a <scripts\nid=\"x\">\n", unsafe);
 }
 
+test "a task list item starts with a paragraph: a heading's brackets are its text" {
+    try expectRendered("<ul>\n<li>\n<h1>[ ] plan</h1>\n</li>\n</ul>\n", "- # [ ] plan\n", .{});
+    try expectRendered("<ul>\n<li><input disabled=\"\" type=\"checkbox\"> plan</li>\n</ul>\n", "- [ ] plan\n", .{});
+}
+
 test "a title over lines is its lines, without what their containers put before them" {
     try expectRendered("<blockquote>\n<p><a href=\"/u\" title=\"x\ny\">a</a></p>\n</blockquote>\n", "> [a](/u \"x\n> y\")\n", .{});
     try expectRendered("<ul>\n<li><img src=\"/u\" alt=\"a\" title=\"x\ny\" /></li>\n</ul>\n", "- ![a](/u \"x\n  y\")\n", .{});

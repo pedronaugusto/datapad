@@ -120,8 +120,9 @@ pub const empty: Leaf = .{
 };
 
 /// Reads the leaf whose content lines are `lines` into `memory`, laid out
-/// by `counts` of at least its bytes. `item_start`: the leaf is the first
-/// block of a list item, where GFM reads a task list item's marker.
+/// by `counts` of at least its bytes. `item_start`: the leaf is a paragraph
+/// and the first block of a list item, where GFM reads a task list item's
+/// marker.
 pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line, expansion: *Expansion, item_start: bool, work: *u64) Leaf {
     const m = memory.parts();
     const text = document.text();

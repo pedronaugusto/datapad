@@ -364,8 +364,8 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                     var bytes: usize = 0;
                     for (lines) |l| bytes += l.end - l.start + 1;
                     const block = Leaf.Memory.plan(Leaf.counts(bytes)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
-                    // A list item's first block, where GFM reads a task marker.
-                    const item_start = at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
+                    // A paragraph that is a list item's first block, where GFM reads a task marker.
+                    const item_start = b.kind == .paragraph and at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
                     e.leaf = Leaf.read(block, e.document, lines, &e.expansion, item_start, &e.inline_work);
                     e.state = .inlines;
                 },
