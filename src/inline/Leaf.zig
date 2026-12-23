@@ -33,9 +33,6 @@ pub const Record = struct {
     span: Span,
     /// Its reference passed the expansion limit.
     over: bool = false,
-    /// A GFM extended autolink, read bare in text: a link around it takes
-    /// it back as text.
-    bare: bool = false,
 };
 
 /// A link's title and label, which `Events.title` and `Events.label` give,
@@ -449,7 +446,6 @@ const Parser = struct {
                 .link = .{ .kind = .email, .destination = leaf.spanOf(f.start, f.end) },
                 .image = false,
                 .span = leaf.spanOf(f.start, f.end),
-                .bare = true,
             }, 0);
             // [from, start) text, the link of [start, end), then [end, ..) text.
             list.items[at].end = @intCast(f.start);
@@ -636,13 +632,7 @@ const Parser = struct {
         }, reproduced);
         leaf.list.items[opener.item].kind = .link_open;
         leaf.list.items[opener.item].a = r;
-        const closing = p.add(close, end, .link_close, r, 0);
-        // No link holds another: the bare links read in its text are text.
-        var at = leaf.list.items[opener.item].next;
-        while (at != closing) : (at = leaf.list.items[at].next) {
-            const it = &leaf.list.items[at];
-            if ((it.kind == .link_open or it.kind == .link_close) and p.records[it.a].bare) it.kind = .text;
-        }
+        _ = p.add(close, end, .link_close, r, 0);
         delimiters.process(&p.delimiters, &leaf.list, opener.delimiters, p.work);
         p.brackets.pop();
         if (!opener.image) p.brackets.deactivate();
@@ -660,8 +650,13 @@ const Parser = struct {
         return at;
     }
 
+    /// A GFM extended autolink, or text. No link holds another, and a URL
+    /// would read past the `]` that ends a link's text, so none is read
+    /// while a bracket still open can make a link or an image, as cmark-gfm
+    /// reads none there.
     fn bareUrl(p: *Parser) void {
-        if (extended.url(p.s, p.pos, p.work)) |f| p.bare(f) else p.pos += 1;
+        const found = if (p.brackets.anyActive()) null else extended.url(p.s, p.pos, p.work);
+        if (found) |f| p.bare(f) else p.pos += 1;
     }
 
     /// A GFM extended autolink: its text, between an opening and a closing
@@ -672,7 +667,6 @@ const Parser = struct {
             .link = .{ .kind = if (f.email) .email else .extended, .destination = leaf.spanOf(f.start, f.end) },
             .image = false,
             .span = leaf.spanOf(f.start, f.end),
-            .bare = true,
         }, 0);
         _ = p.add(f.start, f.start, .link_open, r, 0);
         _ = p.add(f.start, f.end, .text, 0, 0);

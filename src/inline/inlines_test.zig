@@ -240,6 +240,58 @@ test "autolinks and raw HTML" {
     );
 }
 
+test "a bare URL is a link only where no open bracket can make one of the text it is in" {
+    try expect("[see http://a.b](x) http://c.d", .{},
+        \\<para
+        \\  <link inline_ "x"
+        \\    "see http://a.b"
+        \\  >link inline_ "x"
+        \\  " "
+        \\  <link extended "http://c.d"
+        \\    "http://c.d"
+        \\  >link extended "http://c.d"
+        \\>para
+        \\
+    );
+    try expect("![shot of https://a.b](i.png)", .{},
+        \\<para
+        \\  <image inline_ "i.png"
+        \\    "shot of https://a.b"
+        \\  >image inline_ "i.png"
+        \\>para
+        \\
+    );
+    // A bracket never closed may make a link to the leaf's end; one that closed, or that holds a link, makes none.
+    try expect("[x www.a.b", .{},
+        \\<para
+        \\  "[x www.a.b"
+        \\>para
+        \\
+    );
+    try expect("[x] www.a.b", .{},
+        \\<para
+        \\  "[x] "
+        \\  <link extended "www.a.b"
+        \\    "www.a.b"
+        \\  >link extended "www.a.b"
+        \\>para
+        \\
+    );
+    try expect("[a [b](u) www.a.b", .{},
+        \\<para
+        \\  "[a "
+        \\  <link inline_ "u"
+        \\    "b"
+        \\  >link inline_ "u"
+        \\  " "
+        \\  <link extended "www.a.b"
+        \\    "www.a.b"
+        \\  >link extended "www.a.b"
+        \\>para
+        \\
+    );
+}
+
 const std = @import("std");
 const Document = @import("../Document.zig");
 const Events = @import("../Events.zig");

@@ -162,6 +162,8 @@ test "the HTML writer: a wikilink is a link to its target, percent-encoded, a sc
         \\
     );
     try expectHtml("[[javascript:alert(1)|x]]", wiki, "<p><a href=\"\">x</a></p>\n");
+    // A URL in a label is the label's text.
+    try expectHtml("[[t|see www.a.b]]", .{ .extensions = .{ .wikilinks = true, .autolinks = true } }, "<p><a href=\"t\">see www.a.b</a></p>\n");
 }
 
 test "front matter: one block, its body's lines its content, the rest Markdown" {

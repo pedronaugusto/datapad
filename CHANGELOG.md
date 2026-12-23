@@ -30,6 +30,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
+- A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,
+  as cmark-gfm reads it. No bare URL is a link while a bracket still open can make a link or an image.
+- Images nested in one another are read in time linear in their length.
 - The tagfilter writes a disallowed tag as text where a line ending follows its name, as it does before any other
   whitespace.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.

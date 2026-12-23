@@ -156,6 +156,12 @@ test "links: brackets and tails unmatched, unclosed, nested, and an image's" {
         try expectCase("nested brackets", text, .commonmark, .{}, want);
     }
     {
+        // Each image's text holds the next: the alternative text of all is the innermost's.
+        const text = try join(gpa, &.{ .{ "![", n }, .{ "a", 1 }, .{ "](b)", n } });
+        defer gpa.free(text);
+        try expectCase("nested images", text, .gfm, .{}, "<p><img src=\"b\" alt=\"a\" /></p>\n");
+    }
+    {
         // Each definition is used by a label no definition has: cmark's hash collisions, here a sorted table.
         var text: std.ArrayList(u8) = .empty;
         defer text.deinit(gpa);

@@ -98,7 +98,9 @@ construct linear:
   can-open and length mod 3, compared by position on the stack, so a floor that a
   later match took off the stack still holds (cmark's issue #389).
 - Links: once a link closes, every `[` below is out of play, kept as one floor
-  index on the bracket stack, not by walking down to it. A destination's
+  index on the bracket stack, not by walking down to it. Closing a link or an
+  image reads none of the items in its text: no bare URL is read there that
+  would have to be taken back. A destination's
   parentheses nest at most 32 deep, as cmark cuts them (the spec asks for 3).
 - Code spans: the leaf's backtick runs are listed once, by length, and each
   opener finds its closer from where the last search of its length stopped.
@@ -135,6 +137,9 @@ owns the whole operation, so its diagnostics get either.
   of hyphens alone under a paragraph is a setext underline, which is read first;
   a delimiter cell may have a line tabulation or form feed around it, CommonMark
   0.29's whitespace, which GFM's spec builds on.
+- A bare URL (`www.`, `http://`) is no link while a bracket still open can make a
+  link or an image, as cmark-gfm reads it: `[see http://a.b](x)` is a link to `x`.
+  So one after a `[` never closed is text.
 - Wikilinks follow no spec: the target is literal and on one line, a label is a
   link's text, the first `]]` closes it, and no other bracket may come before it.
 - Front matter must be closed to be front matter, and only at the text's start.

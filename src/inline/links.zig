@@ -36,12 +36,15 @@ pub const Stack = struct {
     /// Every `[` below this index is out of play: a link closed after it,
     /// and no link holds another. An image's `![` stays in play.
     floor: u32 = 0,
+    /// How many open brackets are an image's `![`.
+    images: u32 = 0,
 
     pub fn push(s: *Stack, b: Bracket) void {
         aegis.assert.invariant(s.len < s.entries.len, "a leaf's brackets fit the memory sized for it");
         if (s.len != 0) s.entries[s.len - 1].bracket_after = true;
         s.entries[s.len] = b;
         s.len += 1;
+        s.images += @intFromBool(b.image);
     }
 
     pub fn top(s: *Stack) ?*Bracket {
@@ -50,6 +53,7 @@ pub const Stack = struct {
 
     pub fn pop(s: *Stack) void {
         s.len -= 1;
+        s.images -= @intFromBool(s.entries[s.len].image);
         s.floor = @min(s.floor, s.len);
     }
 
@@ -64,6 +68,12 @@ pub const Stack = struct {
     pub fn topActive(s: *const Stack) bool {
         const i = s.len - 1;
         return s.entries[i].image or i >= s.floor;
+    }
+
+    /// Whether any bracket still open can make a link or image, so that
+    /// what is read now may be its text.
+    pub fn anyActive(s: *const Stack) bool {
+        return s.images != 0 or s.len > s.floor;
     }
 };
 
