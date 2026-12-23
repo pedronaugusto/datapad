@@ -293,6 +293,14 @@ test "datapad's own shapes: wikilinks, extended autolinks, front matter" {
         try expectCase(sh[0], text, all, .{}, null);
     }
     {
+        // Each `www.` starts a domain that runs to the end, where an underscore rules it out.
+        const text = try repeat(gpa, "www.a_", n, "");
+        defer gpa.free(text);
+        const want = try para(gpa, text);
+        defer gpa.free(want);
+        try expectCase("domains ruled out by their last underscore", text, all, .{}, want);
+    }
+    {
         // One link, its trailing `)` trimmed one at a time.
         const text = try join(gpa, &.{ .{ "www.a.b", 1 }, .{ ")", 30000 } });
         defer gpa.free(text);

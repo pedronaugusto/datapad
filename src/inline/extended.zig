@@ -2,9 +2,18 @@
 //! `ftp://` link, or an e-mail address, recognized in text without angle
 //! brackets, as cmark-gfm's autolink extension reads them. Each scan stops
 //! at the first byte its link cannot hold, and a link's end is then trimmed
-//! of what reads as the text around it; a scan's bytes are the link's or
-//! the byte that ended it, so the scans of one leaf cost its length.
+//! of what reads as the text around it. A scan's bytes are the link's, or a
+//! domain's that an underscore rules out, which `Scan` remembers: the scans
+//! of one leaf cost its length.
 const std = @import("std");
+
+/// What the domains of one leaf, read from left to right, have shown.
+pub const Scan = struct {
+    /// Past the last underscore that ruled a domain out. One read from
+    /// anywhere before it ends where that one did, with the same underscore
+    /// in its last two segments, so it is ruled out unread.
+    ruled_out: usize = 0,
+};
 
 /// A link found: its bytes in the text, and whether it is an e-mail
 /// address.
@@ -29,12 +38,15 @@ fn hostByte(c: u8) bool {
 /// Where the domain from `s[from]` ends: segments of host bytes split by
 /// periods, with no underscore in its last two; at least one period unless
 /// `short` allows none. Null where there is none.
-fn domain(s: []const u8, from: usize, short: bool, work: *u64) ?usize {
+fn domain(scan: *Scan, s: []const u8, from: usize, short: bool, work: *u64) ?usize {
+    if (from < scan.ruled_out) return null;
     var i = from;
     var periods: usize = 0;
     // Underscores in the segment before the last, and in the last.
     var before: usize = 0;
     var last: usize = 0;
+    // Past the last of them all.
+    var past: usize = from;
     while (i < s.len) : ({
         i += 1;
         work.* += 1;
@@ -48,9 +60,14 @@ fn domain(s: []const u8, from: usize, short: bool, work: *u64) ?usize {
             periods += 1;
         } else if (c == '_') {
             last += 1;
+            past = i + 1;
         } else if (!hostByte(c)) break;
     }
-    if (i == from or before > 0 or last > 0) return null;
+    if (before > 0 or last > 0) {
+        scan.ruled_out = past;
+        return null;
+    }
+    if (i == from) return null;
     if (periods == 0 and !short) return null;
     return i;
 }
@@ -93,15 +110,16 @@ fn trim(s: []const u8, start: usize, end_in: usize, work: *u64) usize {
     return end;
 }
 
-/// The `www.` or URL link starting at `s[at]`, or null.
-pub fn url(s: []const u8, at: usize, work: *u64) ?Found {
+/// The `www.` or URL link starting at `s[at]`, or null. `scan` is the
+/// leaf's, whose links are asked for from left to right.
+pub fn url(scan: *Scan, s: []const u8, at: usize, work: *u64) ?Found {
     if (!boundary(s, at)) return null;
     const rest = s[at..];
     const www = std.mem.startsWith(u8, rest, "www.");
     const scheme: usize = if (www) 0 else for ([_][]const u8{ "http://", "https://", "ftp://" }) |prefix| {
         if (std.mem.startsWith(u8, rest, prefix)) break prefix.len;
     } else return null;
-    const host_end = domain(s, at + scheme, !www, work) orelse return null;
+    const host_end = domain(scan, s, at + scheme, !www, work) orelse return null;
     var end = host_end;
     while (end < s.len and !(s[end] == ' ' or s[end] == '\t' or s[end] == '\n' or s[end] == '<')) : (work.* += 1) end += 1;
     end = trim(s, at, end, work);
@@ -145,12 +163,14 @@ const testing = std.testing;
 fn expectUrl(s: []const u8, link: ?[]const u8) !void {
     const at = std.mem.find(u8, s, "www.") orelse std.mem.find(u8, s, "http") orelse std.mem.find(u8, s, "ftp").?;
     var work: u64 = 0;
-    const f = url(s, at, &work);
+    var scan: Scan = .{};
+    const f = url(&scan, s, at, &work);
     if (link) |l| try testing.expectEqualStrings(l, s[f.?.start..f.?.end]) else try testing.expectEqual(null, f);
 }
 
 test "www and URL links, trimmed as GFM trims them" {
     var work: u64 = 0;
+    var scan: Scan = .{};
     try expectUrl("www.commonmark.org", "www.commonmark.org");
     try expectUrl("www.commonmark.org.", "www.commonmark.org");
     try expectUrl("www.commonmark.org/a.b.", "www.commonmark.org/a.b");
@@ -161,7 +181,19 @@ test "www and URL links, trimmed as GFM trims them" {
     try expectUrl("www.a_b.c_d", null);
     try expectUrl("https://encrypted.google.com/x", "https://encrypted.google.com/x");
     try expectUrl("ftp://foo.bar.baz.", "ftp://foo.bar.baz");
-    try testing.expectEqual(null, url("awww.a.b", 1, &work));
+    try testing.expectEqual(null, url(&scan, "awww.a.b", 1, &work));
+}
+
+test "a domain an underscore rules out is not read again, and one past the underscore is" {
+    const s = "www.a_www.b_www.c";
+    var scan: Scan = .{};
+    var work: u64 = 0;
+    try testing.expectEqual(null, url(&scan, s, 0, &work));
+    const once = work;
+    try testing.expectEqual(null, url(&scan, s, 6, &work));
+    try testing.expectEqual(once, work);
+    const f = url(&scan, s, 12, &work).?;
+    try testing.expectEqualStrings("www.c", s[f.start..f.end]);
 }
 
 test "e-mail addresses, read around their @" {

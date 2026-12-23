@@ -107,8 +107,10 @@ construct linear:
 - Raw HTML: a search for a comment's, a declaration's, a processing
   instruction's, CDATA's or an attribute value's end that missed is not made
   again in the leaf.
-- Extended autolinks: a scan stops at the first byte the link cannot hold, and a
-  link's parentheses are counted once while its trailing ones are trimmed.
+- Extended autolinks: a scan stops at the first byte the link cannot hold, a
+  domain ruled out by an underscore rules out every one that starts before that
+  underscore, and a link's parentheses are counted once while its trailing ones
+  are trimmed.
 - Wikilinks: the scan for `]]` stops at the first bracket, so each byte is read
   for one `[[` at most.
 - Blank lines: a line whose rest is blank walks the open lists and items the same

@@ -318,6 +318,7 @@ const Parser = struct {
     brackets: links.Stack,
     runs: code.Table,
     html_scan: html.Scan = .{},
+    url_scan: extended.Scan = .{},
     scratch: links.Scratch,
     records: []Record,
     record_count: u32 = 0,
@@ -655,7 +656,7 @@ const Parser = struct {
     /// while a bracket still open can make a link or an image, as cmark-gfm
     /// reads none there.
     fn bareUrl(p: *Parser) void {
-        const found = if (p.brackets.anyActive()) null else extended.url(p.s, p.pos, p.work);
+        const found = if (p.brackets.anyActive()) null else extended.url(&p.url_scan, p.s, p.pos, p.work);
         if (found) |f| p.bare(f) else p.pos += 1;
     }
 
