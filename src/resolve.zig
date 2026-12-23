@@ -5,6 +5,8 @@
 //! This file is internal. `datapad.zig` is the package.
 const std = @import("std");
 const aegis = @import("aegis");
+const Span = @import("Span.zig");
+const Document = @import("Document.zig");
 const Link = @import("event.zig").Link;
 const chars = @import("scan/chars.zig");
 const inline_pass = @import("inline.zig");
@@ -54,6 +56,32 @@ pub fn destination(w: *Writer, text: []const u8, link: Link, comptime emit: Emit
     if (link.kind == .extended and std.mem.startsWith(u8, written, "www.")) try w.writeAll("http://");
     if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return emit(w, written);
     try bytes(w, written, emit);
+}
+
+/// The title `written` spans in `document`'s text, resolved: its part of each content line it
+/// is on, a line feed between two. What lies between them there, a container's markers and
+/// indentation, is not the title's.
+pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit: Emit) Writer.Error!void {
+    const text = document.text();
+    const lines = document.tables.lines;
+    const start = written.start.raw();
+    const end = written.end.raw();
+    // Content lines lie in the text's order, a definition's too: the title's first is the last
+    // that starts at or before it.
+    var low: usize = 0;
+    var high: usize = lines.len;
+    while (high - low > 1) {
+        const mid = low + (high - low) / 2;
+        if (lines[mid].start <= start) low = mid else high = mid;
+    }
+    for (lines[low..], 0..) |l, i| {
+        if (i != 0) {
+            if (l.start > end) break;
+            try emit(w, "\n");
+        }
+        // An escape or a reference never crosses a line.
+        try bytes(w, text[@max(l.start, start)..@min(l.end, end)], emit);
+    }
 }
 
 /// The bytes as they are: what a terminal or a program reads.

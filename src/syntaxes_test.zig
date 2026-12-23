@@ -231,6 +231,24 @@ test "the HTML writer leaves front matter out" {
     try expectHtml("---\ntitle: <b>x</b>\n---\n*Page*\n", matter, "<p><em>Page</em></p>\n");
 }
 
+test "a title is written as it is read: its lines without their containers' markers, escapes and references resolved" {
+    const text = "> [a](/u \"x &amp;\n> \\*y\") [b] [c](/w)\n\n[b]: /v (z)\n";
+    var document = try Document.parse(testing.allocator, text, .{});
+    defer document.deinit();
+    var events = try Events.init(testing.allocator, &document);
+    defer events.deinit();
+    var titles: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer titles.deinit();
+    while (try events.next()) |event| switch (event.kind) {
+        .enter => |node| if (node == .link) {
+            try events.writeTitle(&titles.writer, node.link);
+            try titles.writer.writeByte('|');
+        },
+        else => {},
+    };
+    try testing.expectEqualStrings("x &\n*y|z||", titles.written());
+}
+
 test "a destination is written as the URL it means: escapes and references resolved, nothing escaped for HTML" {
     const text = "[a](/q?x=1&amp;y=\\*2) <me@example.com> www.example.com/p <http://e.com/\"&> [[a\"<b>]]\n";
     var document = try Document.parse(testing.allocator, text, .{ .extensions = .{ .autolinks = true, .wikilinks = true } });

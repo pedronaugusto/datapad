@@ -23,9 +23,13 @@ follow [Semantic Versioning](https://semver.org/).
   `parse.diagnostics` also gets an expansion refusal. Raw HTML stays off by default.
 - `Events.refusal`: where `next` met `Limits.expansion`, once it has; null before. Two streams over one document each
   keep their own.
+- `Events.writeTitle`: a link's title as CommonMark reads it, its lines without their containers' markers and its escapes
+  and references resolved, with nothing escaped for HTML. `Events.title` is its span as written.
 
 ### Fixed
 
+- A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
+  `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.
 - `Document.parse` frees its label table once when memory runs out as it finishes a text that holds a link reference
   definition: it freed it twice.

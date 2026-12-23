@@ -81,7 +81,10 @@ and label in the leaf's side table, which `Events.title` and `Events.label` read
 while the iterator is in that leaf. A link kept past its leaf is refused by a
 check, never read against another link's parts. Text the spec rewrites (escapes,
 references, a code span's stripped spaces) is given as its source span and its
-meaning.
+meaning. A title is one span however many lines it is on, so between them it
+holds their containers' markers and indentation: `Events.writeTitle` and the
+HTML writer read it through the content lines, a definition's kept as any
+other's, and leave those out.
 
 ## Linear work
 

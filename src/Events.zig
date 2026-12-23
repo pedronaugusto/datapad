@@ -145,11 +145,23 @@ pub fn work(e: *const Events) u64 {
     return e.inline_work;
 }
 
-/// A link's title (an inline link's, or its definition's), while `next`
-/// is in the leaf that holds the link.
+/// A link's title as written (an inline link's, or its definition's), from
+/// its first byte to its last, while `next` is in the leaf that holds the
+/// link. Over lines in a container, the container's markers lie in it:
+/// `writeTitle` gives what it means.
 pub fn title(e: *const Events, link: Link) ?Span {
     const p = e.leaf.part(link) orelse return null;
     return p.title;
+}
+
+/// `link`'s title as CommonMark reads it, while `next` is in the leaf that
+/// holds the link: its lines without their containers' markers and
+/// indentation, a line feed between two, its backslash escapes and
+/// character references resolved. Nothing is escaped for HTML. A link with
+/// no title writes nothing.
+pub fn writeTitle(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
+    const written = e.title(link) orelse return;
+    try resolve.title(w, e.document, written, resolve.plain);
 }
 
 /// A reference link's label as written, while `next` is in the leaf that

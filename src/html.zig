@@ -305,11 +305,7 @@ fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
             try s.put("<a href=\"");
             try destination(s, l);
             try s.put("\"");
-            if (s.events.title(l)) |t| {
-                try s.put(" title=\"");
-                try unescaped(s.w, t.of(text));
-                try s.put("\"");
-            }
+            try title(s, l);
             try s.put(">");
         },
         .image => |l| {
@@ -324,17 +320,12 @@ fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
 }
 
 fn exit(s: *State, n: Events.Node) Error!void {
-    const text = s.document.text();
     if (s.plain != 0) {
         if (n != .image) return;
         s.plain -= 1;
         if (s.plain != 0) return;
         try s.put("\"");
-        if (s.events.title(n.image)) |t| {
-            try s.put(" title=\"");
-            try unescaped(s.w, t.of(text));
-            try s.put("\"");
-        }
+        try title(s, n.image);
         try s.put(" />");
         return;
     }
@@ -460,8 +451,16 @@ pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
     try w.writeAll(bytes[run..]);
 }
 
-/// The bytes a title or info string means, its backslash escapes and character references
-/// resolved, escaped for HTML.
+/// Writes `link`'s title attribute, where it has a title: the title it means, escaped for HTML.
+fn title(s: *State, link: Events.Link) Writer.Error!void {
+    const written = s.events.title(link) orelse return;
+    try s.put(" title=\"");
+    try resolve.title(s.w, s.document, written, escape);
+    try s.put("\"");
+}
+
+/// The bytes an info string means, its backslash escapes and character references resolved,
+/// escaped for HTML.
 fn unescaped(w: *Writer, bytes: []const u8) Writer.Error!void {
     try resolve.bytes(w, bytes, escape);
 }
@@ -572,6 +571,23 @@ test "render's diagnostics are untouched where no limit is met, a write that fai
     var w: Writer = .fixed(&buffer);
     try testing.expectError(error.WriteFailed, render(testing.allocator, &w, "abc\n", .{ .parse = .{ .diagnostics = &diagnostics } }));
     try testing.expectEqual(before, diagnostics);
+}
+
+fn expectRendered(want: []const u8, text: []const u8, options: RenderOptions) !void {
+    var out: Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try render(testing.allocator, &out.writer, text, options);
+    try testing.expectEqualStrings(want, out.written());
+}
+
+test "a title over lines is its lines, without what their containers put before them" {
+    try expectRendered("<blockquote>\n<p><a href=\"/u\" title=\"x\ny\">a</a></p>\n</blockquote>\n", "> [a](/u \"x\n> y\")\n", .{});
+    try expectRendered("<ul>\n<li><img src=\"/u\" alt=\"a\" title=\"x\ny\" /></li>\n</ul>\n", "- ![a](/u \"x\n  y\")\n", .{});
+    // A definition's, its escapes resolved.
+    try expectRendered("<blockquote>\n<p><a href=\"/u\" title=\"x\n*y\">a</a></p>\n</blockquote>\n", "> [a]: /u 'x\n>   \\*y'\n>\n> [a]\n", .{});
+    // Its last line empty, and in no container.
+    try expectRendered("<blockquote>\n<p><a href=\"/u\" title=\"x\n\">a</a></p>\n</blockquote>\n", "> [a](/u \"x\n> \")\n", .{});
+    try expectRendered("<p><a href=\"/u\" title=\"x\ny\">a</a></p>\n", "[a](/u \"x\r\n   y\")\r\n", .{});
 }
 
 test "text escapes as HTML's, a NUL and ill-formed UTF-8 as U+FFFD" {

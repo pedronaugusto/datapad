@@ -74,7 +74,8 @@ and its meaning, never as a copy, so every event maps back to the source.
 
 A `Link` says how it was written (inline, reference, collapsed, shortcut, autolink, email, extended, wiki) and gives
 its destination's span as written; `writeDestination` unescapes it and decodes its references. Its title and label
-are `Events.title` and `Events.label`, read while the iterator is in the leaf that holds the link. A link kept past
+are `Events.title` and `Events.label`, read while the iterator is in the leaf that holds the link; a title over lines
+in a container has the container's markers in its span, and `Events.writeTitle` writes what it means. A link kept past
 its leaf is refused, never read against another's spans.
 
 `Events.init` allocates once, the memory `Events.memory` gives; `Events.initBuffer` takes the caller's. `next` never
