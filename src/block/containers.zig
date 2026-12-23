@@ -183,6 +183,9 @@ const Pass = struct {
     next_nonspace_column: u32 = 0,
     indent: u32 = 0,
     blank: bool = false,
+    /// No thematic break starts before this byte of the line: what rules
+    /// one out was read up to here.
+    no_break_before: u32 = 0,
     /// The deepest open block this line continued, an index in `stack`.
     matched: usize = 0,
     /// Every block open when the line began continued or was closed.
@@ -265,20 +268,42 @@ const Pass = struct {
 
     // Reading a line, as commonmark.js's parser does.
 
+    /// Where the spaces and tabs at the place reached end, and how many
+    /// columns they span. A run of them is read once: a place inside the
+    /// one last read has the same end, however many open containers each
+    /// took their columns of it.
     fn findNextNonspace(p: *Pass) void {
-        var i = p.offset;
-        var cols = p.column;
-        while (i < p.line.len) : (i += 1) {
-            switch (p.line[i]) {
-                ' ' => cols += 1,
-                '\t' => cols += 4 - cols % 4,
-                else => break,
+        if (p.next_nonspace <= p.offset) {
+            var i = p.offset;
+            var cols = p.column;
+            while (i < p.line.len) : (i += 1) {
+                switch (p.line[i]) {
+                    ' ' => cols += 1,
+                    '\t' => cols += 4 - cols % 4,
+                    else => break,
+                }
             }
+            p.work += i - p.offset;
+            p.blank = i == p.line.len;
+            p.next_nonspace = i;
+            p.next_nonspace_column = cols;
         }
-        p.blank = i == p.line.len;
-        p.next_nonspace = i;
-        p.next_nonspace_column = cols;
-        p.indent = cols - p.column;
+        p.indent = p.next_nonspace_column - p.column;
+    }
+
+    /// Whether the line's rest from `at` is a thematic break. Each item a
+    /// line opens asks it of the rest after its marker (`* * * a`), and all
+    /// of them read the line for it once.
+    fn thematicBreak(p: *Pass, at: u32) bool {
+        if (at < p.no_break_before) return false;
+        switch (leaves.thematicBreak(p.line[at..])) {
+            .rule => return true,
+            .none => |before| {
+                p.work += before;
+                p.no_break_before = at + @as(u32, @intCast(before));
+                return false;
+            },
+        }
     }
 
     fn advanceNextNonspace(p: *Pass) void {
@@ -330,6 +355,8 @@ const Pass = struct {
         p.offset = 0;
         p.column = 0;
         p.partial_tab = false;
+        p.next_nonspace = 0;
+        p.no_break_before = 0;
         p.consumed = false;
         const old_tip = p.stack.items.len - 1;
         const raw_blank = leaves.isBlank(line);
@@ -529,7 +556,7 @@ const Pass = struct {
                 }
             };
             if (kind == .paragraph and p.extensions.tables) if (try p.table(rest)) return .leaf;
-            if (leaves.thematicBreak(rest)) {
+            if (p.thematicBreak(at)) {
                 try p.closeUnmatched();
                 try p.addChild(.thematic_break, at);
                 p.toLineEnd();

@@ -135,7 +135,7 @@ heading slugs, and reading files.
 examples, and every one of the GFM spec's 24 extension examples, read from the specs as they are published and
 compared byte for byte.
 
-cmark's and cmark-gfm's pathological inputs, 26 of them, and 16 shapes of datapad's own are held to a
+cmark's and cmark-gfm's pathological inputs, 26 of them, and 18 shapes of datapad's own are held to a
 bound of 48 steps per input byte, and each to the HTML cmark's test expects. Properties over generated Markdown hold
 the block table's and the stream's guarantees under every set of extensions, and a fuzz target over any bytes, or
 Markdown mutated, holds every span, nesting, order, the work bound, and the expansion limit refusing exactly when a

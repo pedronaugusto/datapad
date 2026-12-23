@@ -346,7 +346,7 @@ fn expectLinear(gpa: std.mem.Allocator, text: []const u8, limits: Limits) !void 
     var document = try Document.parse(gpa, text, .{ .limits = limits });
     defer document.deinit();
     const work = document.stats().work;
-    if (work > 4 * text.len + 16) {
+    if (work > 6 * text.len + 16) {
         std.debug.print("work {d} over {d} bytes\n", .{ work, text.len });
         return error.TestWorkNotLinear;
     }

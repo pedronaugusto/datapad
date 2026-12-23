@@ -219,6 +219,22 @@ test "blocks nested as deep as the limit allows, and refused past it" {
         defer gpa.free(want);
         try expectCase("empty lines in deeply nested lists in blockquote", text, .commonmark, deepest, want);
     }
+    {
+        // Each item's rest is a thematic break up to the line's last byte.
+        const text = try join(gpa, &.{ .{ "* ", 500 }, .{ "*", 50000 }, .{ "a", 1 } });
+        defer gpa.free(text);
+        const want = try join(gpa, &.{ .{ "<ul>\n<li>\n", 499 }, .{ "<ul>\n<li>", 1 }, .{ "*", 50000 }, .{ "a</li>\n</ul>\n", 1 }, .{ "</li>\n</ul>\n", 499 } });
+        defer gpa.free(want);
+        try expectCase("a line of bullets that is no thematic break", text, .commonmark, deepest, want);
+    }
+    {
+        // Every item takes two columns of the same run of spaces.
+        const text = try join(gpa, &.{ .{ "- ", 500 }, .{ "x\n", 1 }, .{ " ", 50000 }, .{ "y", 1 } });
+        defer gpa.free(text);
+        const want = try join(gpa, &.{ .{ "<ul>\n<li>\n", 499 }, .{ "<ul>\n<li>x\ny</li>\n</ul>\n", 1 }, .{ "</li>\n</ul>\n", 499 } });
+        defer gpa.free(want);
+        try expectCase("a line indented far past deeply nested lists", text, .commonmark, deepest, want);
+    }
     // A leaf that goes on over blank lines, inside every list: what opens it, and its HTML.
     const open_leaves = [_]struct { name: []const u8, opening: []const u8, enter: []const u8, blank: []const u8, exit: []const u8 }{
         .{ .name = "empty lines in a fence in deeply nested lists", .opening = "```", .enter = "<pre><code>", .blank = "\n", .exit = "</code></pre>\n" },

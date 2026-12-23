@@ -44,6 +44,8 @@ follow [Semantic Versioning](https://semver.org/).
   whitespace.
 - Blank lines in a code block or an HTML block inside deeply nested lists cost their length, not their length times the
   depth.
+- A line that opens many nested items, or is indented past many, is read in time linear in its length, whatever the
+  depth. `Document.Stats.work` counts the indentation read and the bytes read for a thematic break.
 - A list item that starts with a heading is no task list item: `- # [ ] plan` is a heading of the text `[ ] plan`, as
   GFM reads a task marker in a paragraph alone.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.

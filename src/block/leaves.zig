@@ -15,19 +15,25 @@ pub fn isBlank(s: []const u8) bool {
     return blankFrom(s, 0);
 }
 
+/// Whether a line's rest is a thematic break. `none`: how many bytes lie
+/// before what rules it out, a byte no break of its marker holds or, with
+/// too few markers, the rest's end. They are that marker, spaces and tabs,
+/// so no break starts at any of them either.
+pub const Thematic = union(enum) { rule, none: usize };
+
 /// Three or more `*`, `-` or `_`, alike, with only spaces and tabs between
 /// and after (§4.1).
-pub fn thematicBreak(s: []const u8) bool {
-    if (s.len == 0) return false;
+pub fn thematicBreak(s: []const u8) Thematic {
+    if (s.len == 0) return .{ .none = 0 };
     const c = s[0];
-    if (c != '*' and c != '-' and c != '_') return false;
+    if (c != '*' and c != '-' and c != '_') return .{ .none = 0 };
     var count: usize = 0;
-    for (s) |b| {
+    for (s, 0..) |b, i| {
         if (b == c) {
             count += 1;
-        } else if (!chars.isSpaceOrTab(b)) return false;
+        } else if (!chars.isSpaceOrTab(b)) return .{ .none = i };
     }
-    return count >= 3;
+    return if (count >= 3) .rule else .{ .none = s.len };
 }
 
 /// An ATX heading (§4.2): its level and its content, within `s`, with the
@@ -308,10 +314,11 @@ test "a table row's cells and a delimiter row" {
 }
 
 test "the block starts each recognizer reads" {
-    try testing.expect(thematicBreak("***"));
-    try testing.expect(thematicBreak("- - -"));
-    try testing.expect(!thematicBreak("--"));
-    try testing.expect(!thematicBreak("**-"));
+    try testing.expectEqual(@as(Thematic, .rule), thematicBreak("***"));
+    try testing.expectEqual(@as(Thematic, .rule), thematicBreak("- - -"));
+    try testing.expectEqual(Thematic{ .none = 2 }, thematicBreak("--"));
+    try testing.expectEqual(Thematic{ .none = 3 }, thematicBreak("* *-"));
+    try testing.expectEqual(Thematic{ .none = 0 }, thematicBreak("a"));
     const h = atx("## Foo ##").?;
     try testing.expect(h.level.eql(.literal(2)));
     try testing.expectEqualStrings("Foo", "## Foo ##"[h.start..h.end]);

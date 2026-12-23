@@ -123,6 +123,9 @@ construct linear:
   are unchanged (a generation count says so); runs of blank lines under deep
   lists cost their length, not their length times the depth, a code or HTML block
   open inside them or not.
+- A line under or opening many containers: a run of indentation is read once,
+  each container taking its columns of it, and so is what rules a thematic break
+  out, though each item the line opens asks whether its rest is one.
 
 ## Limits
 

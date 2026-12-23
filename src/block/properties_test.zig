@@ -110,7 +110,7 @@ fn check(text: []const u8) !void {
         } else return error.TestLabelNotFound;
         try testing.expect(std.meta.eql(first, found));
     }
-    try testing.expect(document.stats().work <= 4 * text.len + 16);
+    try testing.expect(document.stats().work <= 6 * text.len + 16);
     // Every offset of the text is on a line that contains it.
     var at: u32 = 0;
     while (at <= text.len) : (at += 1) {
