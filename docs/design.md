@@ -149,12 +149,18 @@ owns the whole operation, so its diagnostics get either.
   of hyphens alone under a paragraph is a setext underline, which is read first;
   a delimiter cell may have a line tabulation or form feed around it, CommonMark
   0.29's whitespace, which GFM's spec builds on.
+- In a GFM table's row a pipe after a backslash ends no cell, whatever comes
+  before the backslash (`\\|` too), and the backslash is the pipe's alone: a cell's
+  inlines are read as if it were not there, as cmark-gfm reads them. So an autolink,
+  a bare URL, a destination, a title, raw HTML, a code span and a label each hold
+  the pipe. The leaf's joined text leaves those backslashes out; spans still cover
+  them, a destination's and a title's are as written, and the writers take them out.
 - A bare URL (`www.`, `http://`) is no link while a bracket still open can make a
   link or an image, as cmark-gfm reads it: `[see http://a.b](x)` is a link to `x`.
   So one after a `[` never closed is text.
 - Wikilinks follow no spec: the target is literal and on one line, a label is a
   link's text, the first `]]` closes it, and no other bracket may come before it.
-  In a table's cell `\|` is the bar between them, as GFM reads it there.
+  In a table's cell the bar between them is written `\|`, as every pipe is.
 - U+0000 reads as U+FFFD, as CommonMark asks (§2.3), and so does each ill-formed
   part of UTF-8, which it does not speak of. The text is never rewritten, so a
   span holds the bytes as they are: the scanners take U+0000 for no control

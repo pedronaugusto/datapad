@@ -80,13 +80,26 @@ const State = struct {
         var run: usize = 0;
         if (s.document.extensions.tagfilter) for (bytes, 0..) |c, at| {
             if (c != '<' or !disallowed(bytes[at..])) continue;
-            try resolve.plain(s.w, bytes[run..at]);
+            try s.rawRun(bytes[run..at]);
             try s.w.writeAll("&lt;");
             run = at + 1;
         };
-        try resolve.plain(s.w, bytes[run..]);
+        try s.rawRun(bytes[run..]);
         s.started = true;
         s.at_line_start = bytes[bytes.len - 1] == '\n';
+    }
+
+    fn rawRun(s: *State, bytes: []const u8) Writer.Error!void {
+        if (s.in_cell) try resolve.pipes(s.w, bytes, resolve.plain) else try resolve.plain(s.w, bytes);
+    }
+
+    /// A code span's or raw HTML's bytes as text: in a table's cell, each
+    /// `\|` a pipe.
+    fn piece(s: *State, bytes: []const u8) Writer.Error!void {
+        if (!s.in_cell) return s.text(bytes);
+        try resolve.pipes(s.w, bytes, escape);
+        s.started = true;
+        s.at_line_start = false;
     }
 
     fn text(s: *State, bytes: []const u8) Writer.Error!void {
@@ -163,8 +176,7 @@ pub fn write(w: *Writer, events: *Events, options: Options) Error!void {
                     s.joining = e.span;
                     s.joining_code = true;
                 }
-                // In a table cell, GFM reads `\|` as a pipe, code spans included.
-                if (s.in_cell) try cellCode(&s, piece.of(text)) else try s.text(piece.of(text));
+                try s.piece(piece.of(text));
             },
             .html => |piece| {
                 if (s.in_html_block) {
@@ -176,7 +188,7 @@ pub fn write(w: *Writer, events: *Events, options: Options) Error!void {
                 }
                 if (s.plain != 0) {
                     if (piece_of_joined) try s.text("\n");
-                    try s.text(piece.of(text));
+                    try s.piece(piece.of(text));
                 } else if (s.options.unsafe) {
                     if (piece_of_joined) try s.put("\n");
                     try s.raw(piece.of(text));
@@ -400,18 +412,6 @@ fn disallowed(at: []const u8) bool {
     return false;
 }
 
-/// A code span's piece in a table cell: each `\|` a pipe.
-fn cellCode(s: *State, piece: []const u8) Writer.Error!void {
-    var run: usize = 0;
-    var at: usize = 0;
-    while (std.mem.findPos(u8, piece, at, "\\|")) |bs| {
-        try s.text(piece[run..bs]);
-        run = bs + 1;
-        at = bs + 2;
-    }
-    try s.text(piece[run..]);
-}
-
 /// Text escaped for HTML: `&`, `<`, `>` and `"` as references, U+0000 and
 /// ill-formed UTF-8 as U+FFFD.
 pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
@@ -459,14 +459,14 @@ fn title(s: *State, link: Events.Link) Writer.Error!void {
 /// The bytes an info string means, its backslash escapes and character references resolved,
 /// escaped for HTML.
 fn unescaped(w: *Writer, bytes: []const u8) Writer.Error!void {
-    try resolve.bytes(w, bytes, escape);
+    try resolve.bytes(w, bytes, .other, escape);
 }
 
 /// A destination as `Events.writeDestination` writes it (unescaped, its references decoded:
 /// the URL it means), escaped for HTML. Any URL is written, one `write` leaves out by default
 /// too: a page of text it does not trust judges the URL of `Events.writeDestination` first.
 pub fn writeDestination(w: *Writer, document: *const Document, link: Events.Link) Writer.Error!void {
-    try resolve.destination(w, document.text(), link, escape);
+    try resolve.destination(w, document, link, escape);
 }
 
 /// The bytes a URL keeps as they are; every other is percent-encoded, but
@@ -529,17 +529,16 @@ fn dangerous(url: []const u8) bool {
 /// (controls and spaces before it, tabs and line endings in it) is percent-encoded, so it stays,
 /// and the URL has no scheme.
 fn destination(s: *State, link: Events.Link) Writer.Error!void {
-    const text = s.document.text();
     if (!s.options.unsafe) {
         var buffer: [judged]u8 = undefined;
         var start: Writer = .fixed(&buffer);
         // glint-ignore: Z026 -- the buffer is full, and holds all that is judged
-        resolve.destination(&start, text, link, resolve.plain) catch |err| switch (err) {
+        resolve.destination(&start, s.document, link, resolve.plain) catch |err| switch (err) {
             error.WriteFailed => {},
         };
         if (dangerous(start.buffered())) return;
     }
-    try resolve.destination(s.w, text, link, escapeHref);
+    try resolve.destination(s.w, s.document, link, escapeHref);
 }
 
 const testing = std.testing;

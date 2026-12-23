@@ -189,7 +189,7 @@ pub fn label(e: *const Events, link: Link) ?Span {
 /// escaped for HTML or for a URL: `html.writeDestination` is that, for a
 /// page. For a terminal's link, a program's lookup, a log.
 pub fn writeDestination(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
-    try resolve.destination(w, e.document.text(), link, resolve.plain);
+    try resolve.destination(w, e.document, link, resolve.plain);
 }
 
 fn nodeOf(b: Block) Node {

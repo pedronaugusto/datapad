@@ -89,9 +89,12 @@ pub fn counts(bytes: usize) Memory.Counts {
     };
 }
 
-/// The joined text.
+/// The joined text. A table cell's is without the backslash before each
+/// `|`, as cmark-gfm reads a cell: every construct in it sees the pipe alone.
 s: []const u8,
-/// Where each line starts in the joined text and in the document's.
+/// Where each line starts in the joined text and in the document's. A
+/// cell's line is in pieces, a new one after each `|`: a pipe's own place in
+/// the document's text is its backslash's.
 line_joined: []const u32,
 line_source: []const u32,
 list: items.List,
@@ -124,8 +127,8 @@ pub const Place = enum {
     /// A paragraph, the first block of a list item: GFM reads a task list
     /// item's marker at its start.
     item_start,
-    /// A GFM table's cell: each `|` in it follows the backslash that escapes
-    /// it.
+    /// A GFM table's cell: one line, each `|` in it after a backslash, which
+    /// is the pipe's and no part of what the cell reads as.
     cell,
     other,
 };
@@ -136,28 +139,45 @@ pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line
     const m = memory.parts();
     const text = document.text();
     var n: usize = 0;
+    // Where the last line starts, and how many pieces the lines are in.
+    var last: usize = 0;
+    var pieces: usize = 0;
     for (lines, 0..) |l, i| {
         if (i != 0) {
             m.joined[n] = '\n';
             n += 1;
         }
-        m.line_joined[i] = @intCast(n);
-        m.line_source[i] = l.start;
+        last = n;
+        m.line_joined[pieces] = @intCast(n);
+        m.line_source[pieces] = l.start;
+        pieces += 1;
         const bytes = l.of(text);
-        @memcpy(m.joined[n..][0..bytes.len], bytes);
-        n += bytes.len;
+        var from: usize = 0;
+        if (place == .cell) while (std.mem.findScalarPos(u8, bytes, from, '|')) |bar| {
+            aegis.assert.invariant(bar > from and bytes[bar - 1] == '\\', "a cell's pipe follows a backslash");
+            const before = bytes[from .. bar - 1];
+            @memcpy(m.joined[n..][0..before.len], before);
+            n += before.len;
+            m.joined[n] = '|';
+            n += 1;
+            from = bar + 1;
+            m.line_joined[pieces] = @intCast(n);
+            m.line_source[pieces] = l.start + @as(u32, @intCast(from));
+            pieces += 1;
+        };
+        const rest = bytes[from..];
+        @memcpy(m.joined[n..][0..rest.len], rest);
+        n += rest.len;
     }
-    // Joining reads each byte, as listing the code spans' backtick runs does.
-    work.* += 2 * n;
+    // Joining reads each byte, a cell's backslashes left out too, and listing
+    // the code spans' backtick runs reads each joined one.
+    work.* += 2 * n + (pieces - lines.len);
     // A paragraph's final spaces and tabs are not its content.
-    if (lines.len != 0) {
-        const last = m.line_joined[lines.len - 1];
-        while (n > last and chars.isSpaceOrTab(m.joined[n - 1])) n -= 1;
-    }
+    while (n > last and chars.isSpaceOrTab(m.joined[n - 1])) n -= 1;
     var leaf: Leaf = .{
         .s = m.joined[0..n],
-        .line_joined = m.line_joined[0..lines.len],
-        .line_source = m.line_source[0..lines.len],
+        .line_joined = m.line_joined[0..pieces],
+        .line_source = m.line_source[0..pieces],
         .list = .{ .items = m.items },
         .records = m.records[0..0],
         .parts = m.parts,
@@ -203,7 +223,8 @@ fn taskMarker(s: []const u8) ?Task {
     return .{ .done = done, .start = @intCast(i), .end = @intCast(i + 3) };
 }
 
-/// Where the joined text's offset `j` lies in the document's text.
+/// Where the joined text's offset `j` lies in the document's text; at a
+/// cell's `|`, before the backslash that is the pipe's.
 pub fn source(leaf: *const Leaf, j: usize) u32 {
     var low: usize = 0;
     var high: usize = leaf.line_joined.len;
@@ -248,13 +269,15 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                 if (end == it.start) continue;
                 return .{ .span = leaf.spanOf(it.start, end), .kind = .text };
             },
-            .escape, .soft_break, .hard_break => {
+            .escape => {
                 leaf.cursor = it.next;
-                return .{ .span = leaf.spanOf(it.start, it.end), .kind = switch (it.kind) {
-                    .escape => .escape,
-                    .soft_break => .soft_break,
-                    else => .hard_break,
-                } };
+                // The character and the backslash right before it, which a cell's joined text leaves out.
+                const end = leaf.source(it.end);
+                return .{ .span = .init(end - 2, end), .kind = .escape };
+            },
+            .soft_break, .hard_break => {
+                leaf.cursor = it.next;
+                return .{ .span = leaf.spanOf(it.start, it.end), .kind = if (it.kind == .soft_break) .soft_break else .hard_break };
             },
             .reference => {
                 leaf.cursor = it.next;
@@ -314,8 +337,9 @@ pub fn refused(leaf: *const Leaf) Span {
 /// The bytes that start an inline construct; every other byte is text.
 const special = blk: {
     var t: [256]bool = @splat(false);
-    // `w`, `h` and `f` start GFM's extended www and URL autolinks.
-    for ("\n\\`*_~[!]<&whf") |c| t[c] = true;
+    // `w`, `h` and `f` start GFM's extended www and URL autolinks, and a
+    // cell's `|` is an escape.
+    for ("\n\\`*_~[!]<&whf|") |c| t[c] = true;
     break :blk t;
 };
 
@@ -354,6 +378,21 @@ const Parser = struct {
         return at;
     }
 
+    /// The text from `start` to `end`, which no construct is read in; in a
+    /// cell, each `|` in it an escape.
+    fn literal(p: *Parser, start: usize, end: usize) void {
+        var from = start;
+        if (p.place == .cell) {
+            p.work.* += end - start;
+            while (std.mem.findScalarPos(u8, p.s[0..end], from, '|')) |bar| {
+                if (bar > from) _ = p.add(from, bar, .text, 0, 0);
+                _ = p.add(bar, bar + 1, .escape, 0, 0);
+                from = bar + 1;
+            }
+        }
+        _ = p.add(from, end, .text, 0, 0);
+    }
+
     /// Reads from `pos`: the leaf's start, or past a task marker.
     fn run(p: *Parser) void {
         const s = p.s;
@@ -387,6 +426,11 @@ const Parser = struct {
                 },
                 '&' => if (reference.at(s, p.pos, p.work)) |r| {
                     _ = p.add(p.pos, r.end, .reference, r.first, r.second);
+                } else {
+                    p.pos += 1;
+                },
+                '|' => if (p.place == .cell) {
+                    _ = p.add(p.pos, p.pos + 1, .escape, 0, 0);
                 } else {
                     p.pos += 1;
                 },
@@ -559,6 +603,12 @@ const Parser = struct {
         if (opener.wiki) |w| {
             // A wikilink closes at its own `]]`; a code span or raw HTML in its label that ran past it leaves it text.
             if (at != w.close) return p.noLink();
+            if (opener.bar != none) {
+                // The link's bar is no text of its label.
+                const bar = &p.leaf.list.items[opener.bar];
+                bar.kind = .text;
+                bar.start = bar.end;
+            }
             const target = p.leaf.spanOf(w.target.start, w.target.end);
             return p.link(opener, at, at + 2, .wiki, target, null, null, 0);
         }
@@ -604,10 +654,12 @@ const Parser = struct {
         const start = p.pos;
         const open = start + @as(usize, if (image) 3 else 2);
         if (open > s.len or s[open - 2] != '[' or s[open - 1] != '[') return false;
-        const w = links.wikiAt(s, open, p.place == .cell, p.work) orelse return false;
+        const w = links.wikiAt(s, open, p.work) orelse return false;
         if (w.label) |label| {
-            const at = p.add(start, label, .bracket, 0, 0);
-            p.brackets.push(.{ .item = at, .delimiters = p.delimiters.top, .image = image, .wiki = w });
+            const cell = p.place == .cell;
+            const at = p.add(start, if (cell) label - 1 else label, .bracket, 0, 0);
+            const bar = if (cell) p.add(label - 1, label, .escape, 0, 0) else none;
+            p.brackets.push(.{ .item = at, .delimiters = p.delimiters.top, .image = image, .wiki = w, .bar = bar });
             return true;
         }
         const leaf = p.leaf;
@@ -682,7 +734,7 @@ const Parser = struct {
             .span = leaf.spanOf(f.start, f.end),
         }, 0);
         _ = p.add(f.start, f.start, .link_open, r, 0);
-        _ = p.add(f.start, f.end, .text, 0, 0);
+        p.literal(f.start, f.end);
         _ = p.add(f.end, f.end, .link_close, r, 0);
     }
 
@@ -698,7 +750,7 @@ const Parser = struct {
                 .span = leaf.spanOf(start, a.end),
             }, 0);
             _ = p.add(start, start + 1, .link_open, r, 0);
-            _ = p.add(start + 1, a.end - 1, .text, 0, 0);
+            p.literal(start + 1, a.end - 1);
             _ = p.add(a.end - 1, a.end, .link_close, r, 0);
             return;
         }

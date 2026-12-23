@@ -27,6 +27,9 @@ pub const Bracket = struct {
     /// A wikilink's `[[target|`: it closes at the `]]` found when it was
     /// read, and at no other `]`.
     wiki: ?Wiki = null,
+    /// In a table's cell, the item of the wikilink's `\|`: text of its own
+    /// until the link takes it.
+    bar: u32 = none,
 };
 
 /// The brackets still open, last on top.
@@ -118,11 +121,9 @@ pub const Wiki = struct { target: Range, label: ?usize, close: usize };
 
 /// The wikilink whose `[[` ends at `at`: up to the first `]]`, with no other
 /// bracket before it; its target, up to a `|` or the `]]`, on one line and
-/// not blank; its label, after the `|`, not empty. In a table's `cell` the
-/// `|` is written `\|`, a bare one ending the cell: its backslash is not
-/// the target's. Stops at the first bracket, so each byte is read for one
-/// `[[` at most.
-pub fn wikiAt(s: []const u8, at: usize, cell: bool, work: *u64) ?Wiki {
+/// not blank; its label, after the `|`, not empty. Stops at the first
+/// bracket, so each byte is read for one `[[` at most.
+pub fn wikiAt(s: []const u8, at: usize, work: *u64) ?Wiki {
     var bar: ?usize = null;
     var i = at;
     while (i < s.len) : ({
@@ -138,8 +139,7 @@ pub fn wikiAt(s: []const u8, at: usize, cell: bool, work: *u64) ?Wiki {
         else => {},
     };
     if (i >= s.len) return null;
-    if (cell) if (bar) |b| aegis.assert.invariant(b > at and s[b - 1] == '\\', "a cell's pipe follows the backslash that escapes it");
-    const target_end = if (bar) |b| b - @intFromBool(cell) else i;
+    const target_end = bar orelse i;
     if (std.mem.trim(u8, s[at..target_end], " \t").len == 0) return null;
     if (bar) |b| if (b + 1 == i) return null;
     return .{ .target = .{ .start = at, .end = target_end }, .label = if (bar) |b| b + 1 else null, .close = i };

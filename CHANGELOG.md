@@ -50,6 +50,11 @@ follow [Semantic Versioning](https://semver.org/).
   with one matches the label with the other, and beside `*`, `_` or `~` it is punctuation, not a letter.
 - A URL has U+0000 and ill-formed UTF-8 as U+FFFD, percent-encoded (`%EF%BF%BD`), and so, unencoded, have raw HTML written
   with `html.Options.unsafe`, `Events.writeDestination` and `Events.writeTitle`.
+- In a table's cell `\|` is a pipe wherever it is, as cmark-gfm reads it: in an autolink, a bare URL, a link's
+  destination or title, raw HTML and a reference's label, as it was in text and code spans. `[a\|b]` there finds the
+  definition `[a|b]: /u`. The pipe in an autolink's text is an `escape` event, and `Events.writeDestination` and
+  `Events.writeTitle` write it without its backslash.
+- A pipe after a backslash ends no table cell, whatever comes before the backslash: `a \\| b` is one cell.
 - A wikilink with a label in a table's cell, `[[target\|label]]`, links to `target`: the backslash that escapes the pipe
   is no part of it.
 - A list item that starts with a heading is no task list item: `- # [ ] plan` is a heading of the text `[ ] plan`, as

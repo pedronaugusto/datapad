@@ -29,6 +29,7 @@ const examples = [_][]const u8{
     "---\ntitle: x\n---\n[[Home]] [[t|*l*]] ![[i.png]]\n",
     "+++\na = 1\n+++\n<div>\n*x*\n</div>\n\nsetext\n===\n***\n",
     "[a](JavaScript:x) [b](<vb&#115;cript\\:x>) ![c](dat&#x61;&colon;,x) [d][e] <file:x> [[File:x|y]]\n\n[e]: java&Tab;script:x\n",
+    "| <http://x/a\\|b> www.a.b/c\\|d <b t=\"\\|\"> `\\|` [l\\|m] [n](\\| \"\\\\|\") [[t\\|l]] |\n|---|\n\n[l|m]: /u\n",
     "*a **a b a** a* _a_ __b__ a_b_ [ (]( [a](<b ![[]() [a](b ```",
 };
 

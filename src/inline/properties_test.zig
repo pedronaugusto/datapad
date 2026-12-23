@@ -7,6 +7,7 @@ const shakedown = @import("shakedown");
 const Document = @import("../Document.zig");
 const Events = @import("../Events.zig");
 const Span = @import("../Span.zig");
+const html = @import("../html.zig");
 const Extensions = @import("../Extensions.zig").Extensions;
 
 const testing = std.testing;
@@ -14,12 +15,13 @@ const gen = shakedown.gen;
 
 const prefixes = [_][]const u8{ "", "", "", "", "> ", "- ", "1. ", "    ", "# ", "\t" };
 const pieces = [_][]const u8{
-    "a",     "b c",   " ",    "  ",     "\t",    "*",        "**",        "***",          "_",       "__",
-    "`",     "``",    "[",    "]",      "](/u)", "](<a b>)", "](/u 't')", "[x]",          "[x][]",   "[y][x]",
-    "![",    "<",     ">",    "<a>",    "</a>",  "<a b='",   "<!--",      "-->",          "<?",      "?>",
-    "&amp;", "&#35;", "&#x;", "&ngE;",  "\\",    "\\*",      "\\[",       "<http://a.b>", "<a@b.c>", "(",
-    ")",     "\"t\"", "'",    "\u{e9}", "\xff",  "\x00",     "x*y",       "_a_",          "!",       "&",
-    "[[",    "]]",    "|",    "[[a]]",  "[[a|",  "![[",      "~",         "~~",           "| b |",   "www.a.b",
+    "a",     "b c",   " ",         "  ",     "\t",    "*",        "**",        "***",          "_",       "__",
+    "`",     "``",    "[",         "]",      "](/u)", "](<a b>)", "](/u 't')", "[x]",          "[x][]",   "[y][x]",
+    "![",    "<",     ">",         "<a>",    "</a>",  "<a b='",   "<!--",      "-->",          "<?",      "?>",
+    "&amp;", "&#35;", "&#x;",      "&ngE;",  "\\",    "\\*",      "\\[",       "<http://a.b>", "<a@b.c>", "(",
+    ")",     "\"t\"", "'",         "\u{e9}", "\xff",  "\x00",     "x*y",       "_a_",          "!",       "&",
+    "[[",    "]]",    "|",         "[[a]]",  "[[a|",  "![[",      "~",         "~~",           "| b |",   "www.a.b",
+    "\\|",   "\\\\|", "| b\\|c |",
 };
 /// What a text may start with: front matter, closed or not.
 const heads = [_][]const u8{ "", "", "---\nk: v\n---\n", "+++\nk = 1\n+++\n", "---\n", "---\n...\n" };
@@ -59,6 +61,7 @@ fn check(text: []const u8, extensions: Extensions) !void {
     var open: [64]Events.Event = undefined;
     var depth: usize = 0;
     var last_start: Span.Offset = .fromRaw(0);
+    var in_cell = false;
     const length: Span.Offset = .fromRaw(@intCast(text.len));
     while (try events.next()) |e| {
         try testing.expect(e.span.start.compare(e.span.end) != .gt);
@@ -74,6 +77,7 @@ fn check(text: []const u8, extensions: Extensions) !void {
                         if (events.title(l)) |t| try testing.expect(t.end.compare(length) != .gt);
                         if (events.label(l)) |t| try testing.expect(inside(t, e.span));
                     },
+                    .table_cell => in_cell = true,
                     else => {},
                 }
                 open[depth] = e;
@@ -83,6 +87,7 @@ fn check(text: []const u8, extensions: Extensions) !void {
                 // An exit closes the last node entered, with its span.
                 try testing.expect(depth > 0);
                 depth -= 1;
+                if (n == .table_cell) in_cell = false;
                 const entered = open[depth];
                 try testing.expectEqual(std.meta.activeTag(entered.kind.enter), std.meta.activeTag(n));
                 try testing.expect(std.meta.eql(entered.span, e.span));
@@ -93,8 +98,8 @@ fn check(text: []const u8, extensions: Extensions) !void {
                 last_start = e.span.start;
                 const bytes = e.span.of(text);
                 switch (e.kind) {
-                    // Text never crosses a line.
-                    .text => for (bytes) |c| try testing.expect(c != '\n' and c != '\r'),
+                    // Text never crosses a line, and a cell's pipe is an escape.
+                    .text => for (bytes) |c| try testing.expect(c != '\n' and c != '\r' and !(in_cell and c == '|')),
                     .escape => try testing.expect(bytes.len == 2 and bytes[0] == '\\'),
                     .reference => try testing.expect(bytes[0] == '&' and bytes[bytes.len - 1] == ';'),
                     .code => |piece| {
@@ -132,4 +137,58 @@ test "the events' guarantees hold on generated text" {
             try check(draw(s, &buffer), extensions);
         }
     }.one, .{ .cases = 3000 });
+}
+
+fn render(w: *std.Io.Writer, text: []const u8, extensions: Extensions) !void {
+    try html.render(testing.allocator, w, text, .{ .parse = .{ .extensions = extensions }, .html = .{ .unsafe = true } });
+}
+
+test "a table's cell reads as a paragraph of its text does, each `|` written `\\|`" {
+    try shakedown.check(testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
+            const s = case.source;
+            // The text starts and ends with a letter, so it is a paragraph whatever is between.
+            var buffer: [256]u8 = undefined;
+            var len = put(&buffer, "a ");
+            for (0..gen.intRange(s, usize, 1, 12)) |_| len += put(buffer[len .. buffer.len - 2], pieces[gen.intRange(s, usize, 0, pieces.len - 1)]);
+            len += put(buffer[len..], " z");
+            const text = buffer[0..len];
+            const definition = "\n\n[x]: /u 't'\n[|]: /bar\n";
+            const others: Extensions = .{
+                .tables = false,
+                .strikethrough = gen.boolean(s),
+                .autolinks = gen.boolean(s),
+                .tagfilter = gen.boolean(s),
+                .wikilinks = gen.boolean(s),
+            };
+            var tables = others;
+            tables.tables = true;
+
+            var plain: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer plain.deinit();
+            try plain.writer.print("{s}{s}", .{ text, definition });
+            var cell: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer cell.deinit();
+            try cell.writer.writeAll("| ");
+            for (text) |c| {
+                if (c == '|') try cell.writer.writeByte('\\');
+                try cell.writer.writeByte(c);
+            }
+            try cell.writer.print(" |\n|---|{s}", .{definition});
+
+            var want: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer want.deinit();
+            try render(&want.writer, plain.written(), others);
+            var got: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer got.deinit();
+            try render(&got.writer, cell.written(), tables);
+            try testing.expectEqualStrings(try between(want.written(), "<p>", "</p>\n"), try between(got.written(), "<table>\n<thead>\n<tr>\n<th>", "</th>\n</tr>\n</thead>\n</table>\n"));
+        }
+    }.one, .{ .cases = 2000 });
+}
+
+/// `page` without `head` before it and `tail` after it.
+fn between(page: []const u8, head: []const u8, tail: []const u8) error{TestUnexpectedResult}![]const u8 {
+    try testing.expect(std.mem.startsWith(u8, page, head) and std.mem.endsWith(u8, page, tail));
+    return page[head.len .. page.len - tail.len];
 }

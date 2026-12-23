@@ -88,18 +88,21 @@ pub const Event = struct {
         /// Columns of a tab a container took part of, as spaces, before the
         /// code block or HTML block line that follows: the span is the tab.
         spaces: u8,
-        /// `\*`: the span covers both bytes; the character is the second.
+        /// `\*`: the span covers both bytes; the character is the second. In a
+        /// table's cell every `\|` that is text is one, an autolink's too.
         escape,
         /// `&amp;`, `&#x41;`: its code points.
         reference: Reference,
         /// A code span's content after the spec's stripping, one piece per
         /// line it is on: the span is the whole code span, backticks
         /// included, the same for each piece, which a writer joins with a
-        /// space (a line ending in a code span is a space).
+        /// space (a line ending in a code span is a space). In a table's
+        /// cell each `\|` in it is a pipe.
         code: Span,
         /// Raw HTML, one piece per line: inline HTML's pieces share the
         /// span of the whole tag, which a writer joins with a line ending;
-        /// an HTML block's lines each span themselves.
+        /// an HTML block's lines each span themselves. In a table's cell each
+        /// `\|` in it is a pipe.
         html: Span,
         soft_break,
         hard_break,

@@ -73,10 +73,10 @@ stripping), `html`, `soft_break`, `hard_break`, `rule` and `task`. Text the spec
 and its meaning, never as a copy, so every event maps back to the source.
 
 A `Link` says how it was written (inline, reference, collapsed, shortcut, autolink, email, extended, wiki) and gives
-its destination's span as written; `writeDestination` unescapes it and decodes its references. Its title and label
-are `Events.title` and `Events.label`, read while the iterator is in the leaf that holds the link; a title over lines
-in a container has the container's markers in its span, and `Events.writeTitle` writes what it means. A link kept past
-its leaf is refused, never read against another's spans.
+its destination's span as written; `writeDestination` unescapes it, a table cell's `\|` too, and decodes its
+references. Its title and label are `Events.title` and `Events.label`, read while the iterator is in the leaf that holds
+the link; a title over lines in a container has the container's markers in its span, and `Events.writeTitle` writes what
+it means. A link kept past its leaf is refused, never read against another's spans.
 
 `Events.init` allocates once, the memory `Events.memory` gives; `Events.initBuffer` takes the caller's. `next` never
 allocates, and returns after every event, so a caller on an `std.Io` cancels between events. `Document.lineOf` gives

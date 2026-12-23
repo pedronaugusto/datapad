@@ -12,7 +12,8 @@ pub const none = std.math.maxInt(u32);
 pub const Kind = enum(u8) {
     /// Text, verbatim.
     text,
-    /// `\` and the ASCII punctuation character it escapes.
+    /// `\` and the ASCII punctuation character it escapes; a table cell's
+    /// `|`, whose backslash the joined text leaves out.
     escape,
     /// An entity or numeric reference: `a` and `b` are its code points.
     reference,

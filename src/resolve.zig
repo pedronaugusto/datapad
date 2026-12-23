@@ -16,13 +16,56 @@ const Writer = std.Io.Writer;
 /// How a run of resolved bytes is written.
 pub const Emit = fn (w: *Writer, bytes: []const u8) Writer.Error!void;
 
-/// `bytes` resolved: each escape's character and each reference's code points in place of
+/// Where the bytes resolved are. In a table's `cell` the backslash before a `|` is the pipe's,
+/// taken off before anything else is read, as cmark-gfm reads a cell.
+pub const Place = enum { cell, other };
+
+/// Where the text at `at` in `document` is: in a table, or not. A reference link in a cell has its
+/// destination and title in a definition, which no table holds.
+fn placeOf(document: *const Document, at: Span.Offset) Place {
+    // The blocks lie in the order they start in, and a table holds none: the one `at` is in
+    // is the last that starts at or before it.
+    const blocks = document.blocks();
+    var low: usize = 0;
+    var high: usize = blocks.len;
+    while (low < high) {
+        const mid = low + (high - low) / 2;
+        if (blocks[mid].span.start.compare(at) == .gt) high = mid else low = mid + 1;
+    }
+    if (low == 0) return .other;
+    const b = blocks[low - 1];
+    return if (b.kind == .table and b.span.end.compare(at) == .gt) .cell else .other;
+}
+
+/// A cell's `text` with no escape or reference to resolve: each `\|` in it a pipe.
+pub fn pipes(w: *Writer, text: []const u8, comptime emit: Emit) Writer.Error!void {
+    var run: usize = 0;
+    var at: usize = 0;
+    while (std.mem.findPos(u8, text, at, "\\|")) |backslash| {
+        try emit(w, text[run..backslash]);
+        run = backslash + 1;
+        at = backslash + 2;
+    }
+    try emit(w, text[run..]);
+}
+
+/// `text` resolved: each escape's character and each reference's code points in place of
 /// what spells them.
-pub fn bytes(w: *Writer, text: []const u8, comptime emit: Emit) Writer.Error!void {
+pub fn bytes(w: *Writer, text: []const u8, place: Place, comptime emit: Emit) Writer.Error!void {
     var at: usize = 0;
     var run: usize = 0;
     while (at < text.len) {
         const c = text[at];
+        if (place == .cell and c == '\\') {
+            // The pipe's own backslash, or an escape of the pipe: `\\|`.
+            const pipe = if (std.mem.startsWith(u8, text[at + 1 ..], "|")) at + 1 else if (std.mem.startsWith(u8, text[at + 1 ..], "\\|")) at + 2 else 0;
+            if (pipe != 0) {
+                try emit(w, text[run..at]);
+                run = pipe;
+                at = pipe + 1;
+                continue;
+            }
+        }
         if (c == '\\' and at + 1 < text.len and chars.isAsciiPunctuation(text[at + 1])) {
             try emit(w, text[run..at]);
             try emit(w, text[at + 1 .. at + 2]);
@@ -47,15 +90,19 @@ pub fn bytes(w: *Writer, text: []const u8, comptime emit: Emit) Writer.Error!voi
     try emit(w, text[run..]);
 }
 
-/// `link`'s destination as written in `text`, resolved: the URL it means, `mailto:` before an
+/// `link`'s destination as written in `document`'s text, resolved: the URL it means, `mailto:` before an
 /// e-mail address and `http://` before a bare `www.` one. An autolink's, an address's and a
 /// wikilink's destination has no escapes to resolve: it is the URL, which `emit` writes as any.
-pub fn destination(w: *Writer, text: []const u8, link: Link, comptime emit: Emit) Writer.Error!void {
-    const written = link.destination.of(text);
+pub fn destination(w: *Writer, document: *const Document, link: Link, comptime emit: Emit) Writer.Error!void {
+    const written = link.destination.of(document.text());
+    const place = placeOf(document, link.destination.start);
     if (link.kind == .email) try w.writeAll("mailto:");
     if (link.kind == .extended and std.mem.startsWith(u8, written, "www.")) try w.writeAll("http://");
-    if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return emit(w, written);
-    try bytes(w, written, emit);
+    if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return switch (place) {
+        .cell => pipes(w, written, emit),
+        .other => emit(w, written),
+    };
+    try bytes(w, written, place, emit);
 }
 
 /// The title `written` spans in `document`'s text, resolved: its part of each content line it
@@ -66,6 +113,7 @@ pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit
     const lines = document.tables.lines;
     const start = written.start.raw();
     const end = written.end.raw();
+    const place = placeOf(document, written.start);
     // Content lines lie in the text's order, a definition's too: the title's first is the last
     // that starts at or before it.
     var low: usize = 0;
@@ -80,7 +128,7 @@ pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit
             try emit(w, "\n");
         }
         // An escape or a reference never crosses a line.
-        try bytes(w, text[@max(l.start, start)..@min(l.end, end)], emit);
+        try bytes(w, text[@max(l.start, start)..@min(l.end, end)], place, emit);
     }
 }
 

@@ -2,6 +2,7 @@
 //! its precedence, the spans the events carry, and the tables a leaf's
 //! links read.
 const dump = @import("../testing/events.zig");
+const html = @import("../html.zig");
 
 const expect = dump.expect;
 
@@ -477,6 +478,63 @@ test "precedence: code spans, raw HTML and autolinks before link brackets; an im
         \\    >link inline_ "/u"
         \\  >image inline_ "/v"
         \\>para
+        \\
+    );
+}
+
+test "in a table's cell `\\|` is a pipe before anything is read, whatever holds it" {
+    // Each cell, and what it is written as: as cmark-gfm reads it, which takes the backslash
+    // off every pipe of a cell and then reads its inlines.
+    const cases = [_][2][]const u8{
+        .{ "<http://a/x\\|y>", "<a href=\"http://a/x%7Cy\">http://a/x|y</a>" },
+        .{ "<\\|a@b.c>", "<a href=\"mailto:%7Ca@b.c\">|a@b.c</a>" },
+        .{ "http://a.b/x\\|y z", "<a href=\"http://a.b/x%7Cy\">http://a.b/x|y</a> z" },
+        .{ "www.a.b/\\|", "<a href=\"http://www.a.b/%7C\">www.a.b/|</a>" },
+        .{ "[l](</x\\|y>)", "<a href=\"/x%7Cy\">l</a>" },
+        .{ "[l](/x\\|y \"t\\|u\")", "<a href=\"/x%7Cy\" title=\"t|u\">l</a>" },
+        .{ "[l](/x\\\\|y \"t\\\\|u\")", "<a href=\"/x%7Cy\" title=\"t|u\">l</a>" },
+        .{ "<b title=\"x\\|y\">z</b>", "<b title=\"x|y\">z</b>" },
+        .{ "<!-- <script\\| -->", "<!-- <script| -->" },
+        .{ "`x\\|y` `x\\\\|y`", "<code>x|y</code> <code>x\\|y</code>" },
+        .{ "[a\\|b] [c][a\\|b]", "<a href=\"/u\">a|b</a> <a href=\"/u\">c</a>" },
+        .{ "![x\\|`\\|`<b t=\"\\|\">](/i)", "<img src=\"/i\" alt=\"x||&lt;b t=&quot;|&quot;&gt;\" />" },
+        .{ "*a\\|b* c\\\\|d e\\\\\\|f", "<em>a|b</em> c|d e\\|f" },
+        .{ "[[t\\|l\\|m]] [[t\\|`x]]`", "<a href=\"t\">l|m</a> [[t|<code>x]]</code>" },
+    };
+    for (cases) |case| {
+        const gpa = std.testing.allocator;
+        const text = try std.fmt.allocPrint(gpa, "| {s} |\n|---|\n\n[a|b]: /u\n", .{case[0]});
+        defer gpa.free(text);
+        const want = try std.fmt.allocPrint(gpa, "<table>\n<thead>\n<tr>\n<th>{s}</th>\n</tr>\n</thead>\n</table>\n", .{case[1]});
+        defer gpa.free(want);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try html.render(gpa, &out.writer, text, .{
+            .parse = .{ .extensions = .{ .tables = true, .autolinks = true, .tagfilter = true, .wikilinks = true } },
+            .html = .{ .unsafe = true },
+        });
+        try std.testing.expectEqualStrings(want, out.written());
+    }
+}
+
+test "a cell's spans are the text's: a destination as written, each pipe an escape" {
+    try expect("| x <http://a/b\\|c> \\\\| |\n|---|\n", .{},
+        \\<table
+        \\  <table_head
+        \\    <table_row
+        \\      <table_cell
+        \\        "x "
+        \\        <link autolink "http://a/b\|c"
+        \\          "http://a/b"
+        \\          \|
+        \\          "c"
+        \\        >link autolink "http://a/b\|c"
+        \\        " "
+        \\        \|
+        \\      >table_cell
+        \\    >table_row
+        \\  >table_head
+        \\>table
         \\
     );
 }

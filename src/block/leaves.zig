@@ -220,8 +220,10 @@ fn isTagSpace(c: u8) bool {
 /// A table cell's bytes in its row (GFM), spaces and tabs trimmed.
 pub const Cell = struct { start: usize, end: usize };
 
-/// The cells of a table row (GFM): split at each pipe no backslash
-/// escapes, a leading and a trailing pipe taken off, each cell trimmed.
+/// The cells of a table row (GFM): split at each pipe that follows no
+/// backslash, a leading and a trailing pipe taken off, each cell trimmed.
+/// The backslash is the pipe's whatever comes before it, as cmark-gfm reads
+/// it: `\\|` ends no cell either.
 pub const Cells = struct {
     row: []const u8,
     at: usize,
@@ -234,21 +236,15 @@ pub const Cells = struct {
         while (start < end and chars.isSpaceOrTab(row[start])) start += 1;
         while (end > start and chars.isSpaceOrTab(row[end - 1])) end -= 1;
         if (start < end and row[start] == '|') start += 1;
-        if (end > start and row[end - 1] == '|' and !escaped(row, end - 1)) end -= 1;
+        if (end > start and ends(row, end - 1)) end -= 1;
         return .{ .row = row, .at = start, .end = end };
     }
 
     pub fn next(c: *Cells) ?Cell {
         if (c.done) return null;
         var i = c.at;
-        while (i < c.end) : (i += 1) {
-            if (c.row[i] == '\\') {
-                i += 1;
-                continue;
-            }
-            if (c.row[i] == '|') break;
-        }
-        const pipe = @min(i, c.end);
+        while (i < c.end and !ends(c.row, i)) i += 1;
+        const pipe = i;
         var start = c.at;
         var end = pipe;
         while (start < end and chars.isSpaceOrTab(c.row[start])) start += 1;
@@ -266,11 +262,9 @@ pub const Cells = struct {
     }
 };
 
-/// Whether the byte at `i` follows an odd run of backslashes.
-fn escaped(s: []const u8, i: usize) bool {
-    var n: usize = 0;
-    while (n < i and s[i - 1 - n] == '\\') n += 1;
-    return n % 2 == 1;
+/// Whether the byte at `i` is a pipe that ends a cell: no backslash before it.
+fn ends(row: []const u8, i: usize) bool {
+    return row[i] == '|' and (i == 0 or row[i - 1] != '\\');
 }
 
 /// A table's delimiter row (GFM): cells of hyphens, each with a colon
@@ -305,6 +299,9 @@ test "a table row's cells and a delimiter row" {
     try testing.expectEqualStrings("`x`", row[third.start..third.end]);
     try testing.expectEqual(null, cells.next());
     try testing.expectEqual(2, Cells.count("abc | def"));
+    // A pipe after a backslash ends no cell, whatever is before the backslash.
+    try testing.expectEqual(2, Cells.count("| a\\\\|b | c |"));
+    try testing.expectEqual(1, Cells.count("| a \\\\|"));
     try testing.expectEqual(2, delimiterRow(":-: | -----------:"));
     try testing.expectEqual(1, delimiterRow("| ------ |"));
     // Under a paragraph, `---` is a setext underline first; a row of one cell otherwise.
