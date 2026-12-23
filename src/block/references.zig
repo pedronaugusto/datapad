@@ -191,7 +191,7 @@ pub fn normalize(label: []const u8, w: *std.Io.Writer, scratch: *std.ArrayList(u
         space = false;
         try scratch.append(gpa, c);
     }
-    try xenoglyph.case.write(.fold, scratch.items, w, .{});
+    try xenoglyph.case.write(w, .fold, scratch.items, .{});
 }
 
 const testing = std.testing;
