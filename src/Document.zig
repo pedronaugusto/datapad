@@ -112,7 +112,8 @@ pub fn find(document: *const Document, normalized: []const u8) ?Reference {
 }
 
 /// A label as links are matched by it (CommonMark §6.3): whitespace runs
-/// collapsed and trimmed, then Unicode case folded. `scratch` is reused.
+/// collapsed and trimmed, U+0000 as U+FFFD, then Unicode case folded.
+/// `scratch` is reused.
 pub fn normalizeLabel(gpa: std.mem.Allocator, label: []const u8, w: *std.Io.Writer, scratch: *std.ArrayList(u8)) (std.Io.Writer.Error || error{OutOfMemory})!void {
     return references.normalize(label, w, scratch, gpa);
 }

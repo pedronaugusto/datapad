@@ -46,6 +46,10 @@ follow [Semantic Versioning](https://semver.org/).
   depth.
 - A line that opens many nested items, or is indented past many, is read in time linear in its length, whatever the
   depth. `Document.Stats.work` counts the indentation read and the bytes read for a thematic break.
+- U+0000 reads as U+FFFD everywhere, as CommonMark asks: a link's destination and an autolink go on over it, a label
+  with one matches the label with the other, and beside `*`, `_` or `~` it is punctuation, not a letter.
+- A URL has U+0000 and ill-formed UTF-8 as U+FFFD, percent-encoded (`%EF%BF%BD`), and so, unencoded, have raw HTML written
+  with `html.Options.unsafe`, `Events.writeDestination` and `Events.writeTitle`.
 - A wikilink with a label in a table's cell, `[[target\|label]]`, links to `target`: the backslash that escapes the pipe
   is no part of it.
 - A list item that starts with a heading is no task list item: `- # [ ] plan` is a heading of the text `[ ] plan`, as

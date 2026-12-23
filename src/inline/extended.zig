@@ -30,9 +30,9 @@ fn boundary(s: []const u8, at: usize) bool {
 }
 
 /// A byte of a domain: a letter, a digit, `-`, `_`, or any byte of a
-/// multibyte character.
+/// multibyte character, as U+0000 reads (U+FFFD).
 fn hostByte(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c >= 0x80;
+    return std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c == 0 or c >= 0x80;
 }
 
 /// Where the domain from `s[from]` ends: segments of host bytes split by
@@ -181,6 +181,7 @@ test "www and URL links, trimmed as GFM trims them" {
     try expectUrl("www.a_b.c_d", null);
     try expectUrl("https://encrypted.google.com/x", "https://encrypted.google.com/x");
     try expectUrl("ftp://foo.bar.baz.", "ftp://foo.bar.baz");
+    try expectUrl("www.\x00.b", "www.\x00.b");
     try testing.expectEqual(null, url(&scan, "awww.a.b", 1, &work));
 }
 

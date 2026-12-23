@@ -5,12 +5,12 @@
 //! type) gets an empty one. `unsafe` writes both as they are.
 const std = @import("std");
 const aegis = @import("aegis");
-const xenoglyph = @import("xenoglyph");
 const Document = @import("Document.zig");
 const Events = @import("Events.zig");
 const Span = @import("Span.zig");
 const Limits = @import("Limits.zig");
 const resolve = @import("resolve.zig");
+const chars = @import("scan/chars.zig");
 
 const Writer = std.Io.Writer;
 
@@ -73,19 +73,18 @@ const State = struct {
         if (s.started and !s.at_line_start) try s.put("\n");
     }
 
-    /// Raw HTML as it is, but with GFM's tagfilter the `<` of a
-    /// disallowed tag written as `&lt;`.
+    /// Raw HTML as it is, U+0000 and ill-formed UTF-8 as U+FFFD, but with
+    /// GFM's tagfilter the `<` of a disallowed tag written as `&lt;`.
     fn raw(s: *State, bytes: []const u8) Writer.Error!void {
         if (bytes.len == 0) return;
-        if (!s.document.extensions.tagfilter) return s.put(bytes);
         var run: usize = 0;
-        for (bytes, 0..) |c, at| {
+        if (s.document.extensions.tagfilter) for (bytes, 0..) |c, at| {
             if (c != '<' or !disallowed(bytes[at..])) continue;
-            try s.w.writeAll(bytes[run..at]);
+            try resolve.plain(s.w, bytes[run..at]);
             try s.w.writeAll("&lt;");
             run = at + 1;
-        }
-        try s.w.writeAll(bytes[run..]);
+        };
+        try resolve.plain(s.w, bytes[run..]);
         s.started = true;
         s.at_line_start = bytes[bytes.len - 1] == '\n';
     }
@@ -425,7 +424,6 @@ pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
             '<' => "&lt;",
             '>' => "&gt;",
             '"' => "&quot;",
-            0 => "\u{FFFD}",
             else => null,
         };
         if (replacement) |r| {
@@ -435,19 +433,17 @@ pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
             run = at;
             continue;
         }
-        if (c < 0x80) {
+        if (c != 0 and c < 0x80) {
             at += 1;
             continue;
         }
-        const d = xenoglyph.utf8.decode(bytes[at..]);
-        if (d.code_point == xenoglyph.utf8.replacement and !std.mem.startsWith(u8, bytes[at..], "\u{FFFD}")) {
+        const read = chars.character(bytes[at..]);
+        if (read.replaced) {
             try w.writeAll(bytes[run..at]);
             try w.writeAll("\u{FFFD}");
-            at += @max(d.len, 1);
-            run = at;
-            continue;
+            run = at + read.len;
         }
-        at += d.len;
+        at += read.len;
     }
     try w.writeAll(bytes[run..]);
 }
@@ -483,17 +479,25 @@ fn hrefSafe(c: u8) bool {
     };
 }
 
+/// U+0000 and ill-formed UTF-8 are U+FFFD's bytes, percent-encoded.
 fn escapeHref(w: *Writer, bytes: []const u8) Writer.Error!void {
+    var at: usize = 0;
     var run: usize = 0;
-    for (bytes, 0..) |c, at| {
-        if (hrefSafe(c)) continue;
+    while (at < bytes.len) {
+        const c = bytes[at];
+        if (hrefSafe(c)) {
+            at += 1;
+            continue;
+        }
         try w.writeAll(bytes[run..at]);
+        const read = chars.character(bytes[at..]);
         switch (c) {
             '&' => try w.writeAll("&amp;"),
             '\'' => try w.writeAll("&#x27;"),
-            else => try w.print("%{X:0>2}", .{c}),
+            else => for (if (read.replaced) "\u{FFFD}" else bytes[at..][0..read.len]) |b| try w.print("%{X:0>2}", .{b}),
         }
-        run = at + 1;
+        at += read.len;
+        run = at;
     }
     try w.writeAll(bytes[run..]);
 }
@@ -616,4 +620,24 @@ test "a URL percent-encodes what it may not hold" {
     var w: Writer = .fixed(&buffer);
     try escapeHref(&w, "foo%20b\u{e4} [x]&'");
     try testing.expectEqualStrings("foo%20b%C3%A4%20%5Bx%5D&amp;&#x27;", w.buffered());
+    w = .fixed(&buffer);
+    try escapeHref(&w, "\x00a\xe2\x82b\u{FFFD}\x01");
+    try testing.expectEqualStrings("%EF%BF%BDa%EF%BF%BDb%EF%BF%BD%01", w.buffered());
+}
+
+test "U+0000 reads as U+FFFD wherever it is, as ill-formed UTF-8 does" {
+    const replaced = "<p><a href=\"/u%EF%BF%BDx\">a</a></p>\n";
+    // It ends no destination.
+    try expectRendered(replaced, "[a](/u\x00x)\n", .{});
+    try expectRendered(replaced, "[a](</u\x00x>)\n", .{});
+    try expectRendered(replaced, "[a](/u\xffx)\n", .{});
+    try expectRendered(replaced, "[a]\n\n[a]: /u\x00x\n", .{});
+    try expectRendered("<p><a href=\"http://a/%EF%BF%BD\">http://a/\u{FFFD}</a></p>\n", "<http://a/\x00>\n", .{});
+    // A label with one is the label with the other.
+    try expectRendered("<p><a href=\"/u\">a\u{FFFD}</a></p>\n", "[a\x00]\n\n[A\u{FFFD}]: /u\n", .{});
+    // Punctuation beside a delimiter, as U+FFFD is: this `*` opens nothing.
+    try expectRendered("<p>a*\u{FFFD}b*</p>\n", "a*\x00b*\n", .{});
+    // Raw HTML too.
+    try expectRendered("<p><b title=\"\u{FFFD}\">\u{FFFD}</b></p>\n", "<b title=\"\x00\">\xff</b>\n", .{ .html = .{ .unsafe = true } });
+    try expectRendered("<div>\u{FFFD}\n", "<div>\x00\n", .{ .parse = .{ .extensions = .commonmark }, .html = .{ .unsafe = true } });
 }

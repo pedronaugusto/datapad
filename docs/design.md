@@ -155,6 +155,10 @@ owns the whole operation, so its diagnostics get either.
 - Wikilinks follow no spec: the target is literal and on one line, a label is a
   link's text, the first `]]` closes it, and no other bracket may come before it.
   In a table's cell `\|` is the bar between them, as GFM reads it there.
+- U+0000 reads as U+FFFD, as CommonMark asks (§2.3), and so does each ill-formed
+  part of UTF-8, which it does not speak of. The text is never rewritten, so a
+  span holds the bytes as they are: the scanners take U+0000 for no control
+  character, labels are matched with it replaced, and every writer replaces it.
 - Front matter must be closed to be front matter, and only at the text's start.
 - The HTML writer leaves front matter out and writes a wikilink as a link to its
   target, percent-encoded.

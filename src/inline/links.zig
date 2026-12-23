@@ -5,8 +5,8 @@
 //! brackets before it out of play, so no link holds another.
 //!
 //! A label is matched by its normalized form, written into fixed memory:
-//! a label holds at most 999 bytes, and case folding writes at most three
-//! bytes for each one it reads, so matching never allocates.
+//! a label holds at most 999 bytes, and its normalized form at most three
+//! for each of them, so matching never allocates.
 const std = @import("std");
 const aegis = @import("aegis");
 const xenoglyph = @import("xenoglyph");
@@ -160,13 +160,15 @@ fn isSpace(c: u8) bool {
 
 /// Fixed memory for one normalized label.
 pub const Scratch = struct {
-    /// The label, its whitespace runs each one space.
+    /// The label, its whitespace runs each one space and U+0000 as U+FFFD,
+    /// of three bytes.
     collapsed: []u8,
-    /// Then case folded.
+    /// Then case folded: three bytes at most for each of the label's, as
+    /// U+FFFD folds to itself.
     folded: []u8,
 
-    pub const collapsed_len = references.most_label + 1;
-    pub const folded_len = 3 * collapsed_len;
+    pub const collapsed_len = 3 * (references.most_label + 1);
+    pub const folded_len = collapsed_len;
 };
 
 /// `label` normalized as definitions are (§6.3), or null where it is too
@@ -185,13 +187,18 @@ pub fn normalize(scratch: Scratch, label: []const u8) ?[]const u8 {
             len += 1;
         }
         space = false;
-        scratch.collapsed[len] = c;
-        len += 1;
+        if (c == 0) {
+            @memcpy(scratch.collapsed[len..][0..3], "\u{FFFD}");
+            len += 3;
+        } else {
+            scratch.collapsed[len] = c;
+            len += 1;
+        }
     }
     if (len == 0) return null;
     var w: std.Io.Writer = .fixed(scratch.folded);
     xenoglyph.case.write(&w, .fold, scratch.collapsed[0..len], .{}) catch
-        aegis.assert.never("full case folding at most triples a text's bytes, and `folded` is three times `collapsed`");
+        aegis.assert.never("full case folding at most triples a label's bytes, a U+FFFD read for one of them included, and `folded` is three times a label");
     return w.buffered();
 }
 
@@ -239,4 +246,8 @@ test "labels normalize without allocating, and a long one is none" {
     var i: usize = 0;
     while (i < widest.len) : (i += 2) @memcpy(widest[i..][0..2], "\u{390}");
     try testing.expectEqual(3 * widest.len, normalize(scratch, &widest).?.len);
+    // As much as U+0000 does, which reads as U+FFFD.
+    try testing.expectEqualStrings("a\u{FFFD}", normalize(scratch, "A\x00").?);
+    const nuls: [999]u8 = @splat(0);
+    try testing.expectEqual(3 * nuls.len, normalize(scratch, &nuls).?.len);
 }

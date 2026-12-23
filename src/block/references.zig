@@ -105,7 +105,8 @@ pub const Destination = struct { range: Range, after: usize };
 
 /// A link destination (§6.6) at `from`: between `<` and `>` with no line
 /// end and no unescaped angle bracket, or a nonempty run with no space or
-/// ASCII control character and its unescaped parentheses balanced.
+/// ASCII control character and its unescaped parentheses balanced. U+0000
+/// is no control character here: it reads as U+FFFD (§2.3).
 /// The deepest a destination's parentheses nest.
 pub const most_parentheses = 32;
 
@@ -129,7 +130,7 @@ pub fn linkDestination(s: []const u8, from: usize, work: *u64) ?Destination {
     while (at < s.len) {
         work.* += 1;
         const c = s[at];
-        if (c <= ' ' or c == 0x7f) break;
+        if ((c <= ' ' and c != 0) or c == 0x7f) break;
         if (c == '\\' and at + 1 < s.len and chars.isAsciiPunctuation(s[at + 1])) {
             at += 2;
         } else if (c == '(') {
@@ -177,8 +178,9 @@ pub fn linkTitle(s: []const u8, from: usize, work: *u64) ?Title {
 }
 
 /// A label as links are matched by it (§6.3): its whitespace runs (spaces,
-/// tabs, line ends) each one space, none at either end, then Unicode case
-/// folded. Empty for a label of whitespace alone, which defines nothing.
+/// tabs, line ends) each one space, none at either end, U+0000 as U+FFFD,
+/// then Unicode case folded. Empty for a label of whitespace alone, which
+/// defines nothing.
 pub fn normalize(label: []const u8, w: *std.Io.Writer, scratch: *std.ArrayList(u8), gpa: std.mem.Allocator) (std.Io.Writer.Error || error{OutOfMemory})!void {
     scratch.clearRetainingCapacity();
     var space = false;
@@ -189,7 +191,7 @@ pub fn normalize(label: []const u8, w: *std.Io.Writer, scratch: *std.ArrayList(u
         }
         if (space) try scratch.append(gpa, ' ');
         space = false;
-        try scratch.append(gpa, c);
+        if (c == 0) try scratch.appendSlice(gpa, "\u{FFFD}") else try scratch.append(gpa, c);
     }
     try xenoglyph.case.write(w, .fold, scratch.items, .{});
 }
@@ -255,6 +257,9 @@ test "labels are matched collapsed and case folded" {
     out.clearRetainingCapacity();
     try normalize("ẞ", &out.writer, &scratch, testing.allocator);
     try testing.expectEqualStrings("ss", out.written());
+    out.clearRetainingCapacity();
+    try normalize("A\x00", &out.writer, &scratch, testing.allocator);
+    try testing.expectEqualStrings("a\u{FFFD}", out.written());
     out.clearRetainingCapacity();
     try normalize(" \n ", &out.writer, &scratch, testing.allocator);
     try testing.expectEqualStrings("", out.written());

@@ -273,6 +273,24 @@ test "a title is written as it is read: its lines without their containers' mark
     try testing.expectEqualStrings("x &\n*y|z||", titles.written());
 }
 
+test "a destination and a title are written with U+0000 and ill-formed UTF-8 as U+FFFD" {
+    var document = try Document.parse(testing.allocator, "[a](/u\x00x\xff 't\x00')\n", .{});
+    defer document.deinit();
+    var events = try Events.init(testing.allocator, &document);
+    defer events.deinit();
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    while (try events.next()) |event| switch (event.kind) {
+        .enter => |node| if (node == .link) {
+            try events.writeDestination(&out.writer, node.link);
+            try out.writer.writeByte(' ');
+            try events.writeTitle(&out.writer, node.link);
+        },
+        else => {},
+    };
+    try testing.expectEqualStrings("/u\u{FFFD}x\u{FFFD} t\u{FFFD}", out.written());
+}
+
 test "a destination is written as the URL it means: escapes and references resolved, nothing escaped for HTML" {
     const text = "[a](/q?x=1&amp;y=\\*2) <me@example.com> www.example.com/p <http://e.com/\"&> [[a\"<b>]]\n";
     var document = try Document.parse(testing.allocator, text, .{ .extensions = .{ .autolinks = true, .wikilinks = true } });

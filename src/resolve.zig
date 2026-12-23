@@ -84,7 +84,19 @@ pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit
     }
 }
 
-/// The bytes as they are: what a terminal or a program reads.
-pub fn plain(w: *Writer, run: []const u8) Writer.Error!void {
-    try w.writeAll(run);
+/// The text as CommonMark reads it, nothing escaped: U+0000 and ill-formed UTF-8 as U+FFFD, every
+/// other byte as it is. What a terminal or a program reads.
+pub fn plain(w: *Writer, text: []const u8) Writer.Error!void {
+    var at: usize = 0;
+    var run: usize = 0;
+    while (at < text.len) {
+        const c = chars.character(text[at..]);
+        if (c.replaced) {
+            try w.writeAll(text[run..at]);
+            try w.writeAll("\u{FFFD}");
+            run = at + c.len;
+        }
+        at += c.len;
+    }
+    try w.writeAll(text[run..]);
 }

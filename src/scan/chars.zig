@@ -1,6 +1,7 @@
 //! Character classes as CommonMark 0.31.2 §2.1 defines them, the Unicode
-//! ones through xenoglyph's General_Category, and the code points either
-//! side of an offset, which emphasis's flanking rules read.
+//! ones through xenoglyph's General_Category, the characters that read as
+//! U+FFFD, and the code points either side of an offset, which emphasis's
+//! flanking rules read.
 const std = @import("std");
 const xenoglyph = @import("xenoglyph");
 
@@ -36,9 +37,26 @@ pub fn isSpaceOrTab(c: u8) bool {
     return c == ' ' or c == '\t';
 }
 
+/// The character a text starts with: the bytes it takes, and whether it
+/// reads as U+FFFD in place of them, as U+0000 does (§2.3) and an ill-formed
+/// part of UTF-8.
+pub const Character = struct { len: usize, replaced: bool };
+
+/// The character `text`, which must not be empty, starts with.
+pub fn character(text: []const u8) Character {
+    const d = xenoglyph.utf8.decode(text);
+    const ill_formed = d.code_point == xenoglyph.utf8.replacement and !std.mem.startsWith(u8, text, "\u{FFFD}");
+    return .{ .len = d.len, .replaced = d.code_point == 0 or ill_formed };
+}
+
+/// What the code point `cp` of the text reads as: U+FFFD for U+0000.
+fn readAs(cp: u21) u21 {
+    return if (cp == 0) xenoglyph.utf8.replacement else cp;
+}
+
 /// The code point that ends just before `offset`; a line end for the
-/// text's start (the flanking rules read the start as whitespace). An
-/// ill-formed sequence reads as U+FFFD.
+/// text's start (the flanking rules read the start as whitespace). U+0000
+/// and an ill-formed sequence read as U+FFFD.
 pub fn before(text: []const u8, offset: usize) u21 {
     if (offset == 0) return '\n';
     var start = offset - 1;
@@ -46,13 +64,14 @@ pub fn before(text: []const u8, offset: usize) u21 {
     var back: usize = 0;
     while (back < 3 and start > 0 and text[start] & 0xC0 == 0x80) : (back += 1) start -= 1;
     const d = xenoglyph.utf8.decode(text[start..offset]);
-    return if (start + d.len == offset) d.code_point else xenoglyph.utf8.replacement;
+    return if (start + d.len == offset) readAs(d.code_point) else xenoglyph.utf8.replacement;
 }
 
-/// The code point that starts at `offset`; a line end past the text's end.
+/// The code point that starts at `offset`, read as `before` reads it; a
+/// line end past the text's end.
 pub fn after(text: []const u8, offset: usize) u21 {
     if (offset >= text.len) return '\n';
-    return xenoglyph.utf8.decode(text[offset..]).code_point;
+    return readAs(xenoglyph.utf8.decode(text[offset..]).code_point);
 }
 
 const testing = std.testing;
@@ -80,4 +99,15 @@ test "the code points either side of an offset" {
     try testing.expectEqual('\n', after(text, text.len));
     // A continuation byte with no lead reads as U+FFFD.
     try testing.expectEqual(xenoglyph.utf8.replacement, before("a\x80", 2));
+    // So does U+0000.
+    try testing.expectEqual(xenoglyph.utf8.replacement, before("a\x00", 2));
+    try testing.expectEqual(xenoglyph.utf8.replacement, after("a\x00", 1));
+}
+
+test "the characters that read as U+FFFD, and the bytes each takes" {
+    try testing.expectEqual(Character{ .len = 1, .replaced = false }, character("ab"));
+    try testing.expectEqual(Character{ .len = 3, .replaced = false }, character("\u{20ac}b"));
+    try testing.expectEqual(Character{ .len = 3, .replaced = false }, character("\u{FFFD}"));
+    try testing.expectEqual(Character{ .len = 1, .replaced = true }, character("\x00a"));
+    try testing.expectEqual(Character{ .len = 2, .replaced = true }, character("\xe2\x82a"));
 }

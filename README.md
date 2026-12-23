@@ -120,8 +120,8 @@ of a document already parsed.
 Both give CommonMark's reference HTML byte for byte. They are safe by default: raw HTML is written as `<!-- raw HTML
 omitted -->`, and a destination that runs script (`javascript:`, `vbscript:`, `file:`, and `data:` other than a PNG,
 GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `html.Options.unsafe` writes both as
-they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD. `html.Options.soft_break` writes a soft break as a line
-ending, a space or `<br />`. Front matter is left out.
+they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD, in a URL percent-encoded. `html.Options.soft_break` writes
+a soft break as a line ending, a space or `<br />`. Front matter is left out.
 
 ## Scope
 

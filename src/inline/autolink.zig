@@ -22,7 +22,8 @@ pub fn at(s: []const u8, start: usize, work: *u64) ?Autolink {
 }
 
 /// A scheme of 2 to 32 characters, `:`, and anything but controls, spaces,
-/// `<` and `>`, then `>`: past the `>`.
+/// `<` and `>`, then `>`: past the `>`. U+0000 is no control here: it reads
+/// as U+FFFD (§2.3).
 fn uri(s: []const u8, from: usize, work: *u64) ?usize {
     var i = from;
     if (i >= s.len or !std.ascii.isAlphabetic(s[i])) return null;
@@ -37,7 +38,7 @@ fn uri(s: []const u8, from: usize, work: *u64) ?usize {
     }) switch (s[i]) {
         '>' => return i + 1,
         '<', ' ', 0x7f => return null,
-        else => if (s[i] < ' ') return null,
+        else => if (s[i] < ' ' and s[i] != 0) return null,
     };
     return null;
 }
@@ -89,6 +90,8 @@ test "autolinks as §6.5 reads them" {
     try expectAutolink("<localhost:5001/foo>", .uri);
     try expectAutolink("<https://foo.bar/baz bim>", null);
     try expectAutolink("<https://example.com/\\[\\>", .uri);
+    try expectAutolink("<http://a/\x00b>", .uri);
+    try expectAutolink("<http://a/\x01b>", null);
     try expectAutolink("<foo@bar.example.com>", .email);
     try expectAutolink("<foo+special@Bar.baz-bar0.com>", .email);
     try expectAutolink("<foo\\+@bar.example.com>", null);

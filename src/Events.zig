@@ -168,8 +168,8 @@ pub fn title(e: *const Events, link: Link) ?Span {
 /// `link`'s title as CommonMark reads it, while `next` is in the leaf that
 /// holds the link: its lines without their containers' markers and
 /// indentation, a line feed between two, its backslash escapes and
-/// character references resolved. Nothing is escaped for HTML. A link with
-/// no title writes nothing.
+/// character references resolved, U+0000 and ill-formed UTF-8 as U+FFFD.
+/// Nothing is escaped for HTML. A link with no title writes nothing.
 pub fn writeTitle(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
     const written = e.title(link) orelse return;
     try resolve.title(w, e.document, written, resolve.plain);
@@ -183,8 +183,9 @@ pub fn label(e: *const Events, link: Link) ?Span {
 }
 
 /// `link`'s destination as CommonMark reads it, the URL it means: its
-/// backslash escapes and character references resolved, `mailto:` before
-/// an e-mail address and `http://` before a bare `www.` one. Nothing is
+/// backslash escapes and character references resolved, U+0000 and
+/// ill-formed UTF-8 as U+FFFD, `mailto:` before an e-mail address and
+/// `http://` before a bare `www.` one. Nothing is
 /// escaped for HTML or for a URL: `html.writeDestination` is that, for a
 /// page. For a terminal's link, a program's lookup, a log.
 pub fn writeDestination(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
