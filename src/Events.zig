@@ -268,7 +268,7 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
             if (e.cells.next()) |c| {
                 const line: [1]Block.Line = .{.{ .start = l.start + @as(u32, @intCast(c.start)), .end = l.start + @as(u32, @intCast(c.end)) }};
                 const block = Leaf.Memory.plan(Leaf.counts(c.end - c.start + 1)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
-                e.leaf = Leaf.read(block, e.document, &line, &e.expansion, false, &e.inline_work);
+                e.leaf = Leaf.read(block, e.document, &line, &e.expansion, .cell, &e.inline_work);
                 e.cell_span = .init(line[0].start, line[0].end);
             } else {
                 // A cell the row lacks: empty, at the row's end. `Limits.cells` bounds them.
@@ -366,7 +366,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                     const block = Leaf.Memory.plan(Leaf.counts(bytes)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
                     // A paragraph that is a list item's first block, where GFM reads a task marker.
                     const item_start = b.kind == .paragraph and at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
-                    e.leaf = Leaf.read(block, e.document, lines, &e.expansion, item_start, &e.inline_work);
+                    e.leaf = Leaf.read(block, e.document, lines, &e.expansion, if (item_start) .item_start else .other, &e.inline_work);
                     e.state = .inlines;
                 },
                 .table => {

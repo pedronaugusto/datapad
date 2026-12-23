@@ -119,11 +119,20 @@ pub const empty: Leaf = .{
     .cursor = none,
 };
 
-/// Reads the leaf whose content lines are `lines` into `memory`, laid out
-/// by `counts` of at least its bytes. `item_start`: the leaf is a paragraph
-/// and the first block of a list item, where GFM reads a task list item's
-/// marker.
-pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line, expansion: *Expansion, item_start: bool, work: *u64) Leaf {
+/// Where a leaf is, where what it reads as depends on it.
+pub const Place = enum {
+    /// A paragraph, the first block of a list item: GFM reads a task list
+    /// item's marker at its start.
+    item_start,
+    /// A GFM table's cell: each `|` in it follows the backslash that escapes
+    /// it.
+    cell,
+    other,
+};
+
+/// Reads the leaf at `place` whose content lines are `lines` into `memory`,
+/// laid out by `counts` of at least its bytes.
+pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line, expansion: *Expansion, place: Place, work: *u64) Leaf {
     const m = memory.parts();
     const text = document.text();
     var n: usize = 0;
@@ -157,6 +166,7 @@ pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line
     var p: Parser = .{
         .leaf = &leaf,
         .document = document,
+        .place = place,
         .s = leaf.s,
         .delimiters = .{ .entries = m.delimiters },
         .brackets = .{ .entries = m.brackets },
@@ -166,7 +176,7 @@ pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line
         .expansion = expansion,
         .work = work,
     };
-    if (item_start and document.extensions.task_lists) leaf.task = taskMarker(leaf.s);
+    if (place == .item_start and document.extensions.task_lists) leaf.task = taskMarker(leaf.s);
     if (leaf.task) |t| p.pos = t.end;
     p.run();
     leaf.records = m.records[0..p.record_count];
@@ -312,6 +322,7 @@ const special = blk: {
 const Parser = struct {
     leaf: *Leaf,
     document: *const Document,
+    place: Place,
     s: []const u8,
     pos: usize = 0,
     text_start: usize = 0,
@@ -593,7 +604,7 @@ const Parser = struct {
         const start = p.pos;
         const open = start + @as(usize, if (image) 3 else 2);
         if (open > s.len or s[open - 2] != '[' or s[open - 1] != '[') return false;
-        const w = links.wikiAt(s, open, p.work) orelse return false;
+        const w = links.wikiAt(s, open, p.place == .cell, p.work) orelse return false;
         if (w.label) |label| {
             const at = p.add(start, label, .bracket, 0, 0);
             p.brackets.push(.{ .item = at, .delimiters = p.delimiters.top, .image = image, .wiki = w });

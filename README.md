@@ -91,8 +91,8 @@ off unless asked for:
 - `wikilinks`: `[[target]]` and `[[target|label]]` (and `![[...]]` for an image) are links of kind `wiki` whose
   destination is the target as written. A target alone is the link's text, not read as Markdown; a label is read
   as a link's text is, over lines if it runs on. A wikilink runs to its first `]]` with no other bracket before it,
-  its target on one line and not blank, its label not empty. It is read before the brackets around it, so no link
-  holds one.
+  its target on one line and not blank, its label not empty. In a table's cell, where a bare `|` ends the cell, it is
+  `[[target\|label]]`. It is read before the brackets around it, so no link holds one.
 - `front_matter`: a text that starts with a `---` line closed by a `---` or `...` line (YAML), or a `+++` line
   closed by a `+++` line (TOML), has that block as its first, a `front_matter` node whose events are its body's
   lines. `Document.frontMatter` gives its format, its span and its body's. datapad reads neither language. An

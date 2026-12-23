@@ -46,6 +46,8 @@ follow [Semantic Versioning](https://semver.org/).
   depth.
 - A line that opens many nested items, or is indented past many, is read in time linear in its length, whatever the
   depth. `Document.Stats.work` counts the indentation read and the bytes read for a thematic break.
+- A wikilink with a label in a table's cell, `[[target\|label]]`, links to `target`: the backslash that escapes the pipe
+  is no part of it.
 - A list item that starts with a heading is no task list item: `- # [ ] plan` is a heading of the text `[ ] plan`, as
   GFM reads a task marker in a paragraph alone.
 - A document keeps no pointer to the diagnostics `parse` was given: reading its events writes nothing to them.

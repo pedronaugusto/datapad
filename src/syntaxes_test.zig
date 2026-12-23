@@ -166,6 +166,28 @@ test "the HTML writer: a wikilink is a link to its target, percent-encoded, a sc
     try expectHtml("[[t|see www.a.b]]", .{ .extensions = .{ .wikilinks = true, .autolinks = true } }, "<p><a href=\"t\">see www.a.b</a></p>\n");
 }
 
+test "in a table's cell the bar is written `\\|`, and its backslash is not the target's" {
+    const both: Document.Options = .{ .extensions = .{ .tables = true, .wikilinks = true } };
+    try expectHtml("| a |\n|---|\n| [[ideas\\|see]] ![[i.png\\|b\\|c]] [[t]] |\n", both,
+        \\<table>
+        \\<thead>
+        \\<tr>
+        \\<th>a</th>
+        \\</tr>
+        \\</thead>
+        \\<tbody>
+        \\<tr>
+        \\<td><a href="ideas">see</a> <img src="i.png" alt="b|c" /> <a href="t">t</a></td>
+        \\</tr>
+        \\</tbody>
+        \\</table>
+        \\
+    );
+    // An empty target is none, and outside a table the backslash is the target's.
+    try expectHtml("| [[\\|x]] |\n|---|\n", both, "<table>\n<thead>\n<tr>\n<th>[[|x]]</th>\n</tr>\n</thead>\n</table>\n");
+    try expectHtml("[[a\\|b]]\n", both, "<p><a href=\"a%5C\">b</a></p>\n");
+}
+
 test "front matter: one block, its body's lines its content, the rest Markdown" {
     try blocks.expect("---\ntitle: x\ntags: [a]\n---\n# Page\n", matter,
         \\front matter yaml
