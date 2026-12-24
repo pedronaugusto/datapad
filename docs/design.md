@@ -12,8 +12,8 @@ whenever an owner, invariant or decision changes.
 In: CommonMark 0.31.2 whole; GFM's tables, task list items, strikethrough,
 extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
-leading `---` or `+++` block given as one event; datapad reads neither the YAML
-nor the TOML); the HTML writer, CommonMark's reference HTML byte for byte, safe
+leading `---` or `+++` block given as the first block, its lines as text; datapad
+reads neither the YAML nor the TOML); the HTML writer, CommonMark's reference HTML byte for byte, safe
 by default (raw HTML omitted, `javascript:`, `vbscript:`, `file:` and non-image
 `data:` destinations blanked), `unsafe` to pass raw HTML through.
 
@@ -44,6 +44,7 @@ stay in their layer or go down.
 | Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`. |
 | Inline rules | `inline/delimiters.zig` (emphasis), `inline/links.zig` (brackets, tails, labels, wikilinks). |
 | Inlines | `inline/Leaf.zig`: one leaf's inline pass and its events. |
+| Resolution | `resolve.zig`: what a destination, a title or an info string means, its escapes and references resolved. |
 | Events | `Events.zig`: the pull iterator over blocks and leaves. |
 | Writers | `html.zig`. |
 | Public | `datapad.zig`. |
@@ -179,12 +180,12 @@ owns the whole operation, so its diagnostics get either.
 
 - Conformance: every example of the CommonMark 0.31.2 spec and every extension
   example of the GFM spec, read from the specs as published, byte for byte.
-- Pathological inputs: cmark's and cmark-gfm's, and datapad's own, held to the
-  work bound and to the HTML cmark's test expects.
+- Pathological inputs: cmark's and cmark-gfm's, held to the work bound and to the
+  HTML cmark's test expects, and datapad's own, held to the bound.
 - Properties: the block table's guarantees over generated Markdown; the stream's
   under every set of extensions; and a fuzz target over any bytes or mutated
   Markdown with the expansion limit checked against a recount. Each was checked
-  against a planted fault. The release tier runs every property under Zig's
+  against a planted fault. The nightly tier runs every property under Zig's
   fuzzer.
 - Benchmarks: `bench/main.zig`, rows of parsing and writing over the spec, the
   spec at 16 MiB, any corpus given, and the pathological shapes at three sizes.

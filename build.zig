@@ -76,8 +76,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     test_step.dependOn(&compare.step);
     check.dependOn(&generator.step);
     b.getInstallStep().dependOn(&tests.step);
-    // The release tier runs every property under Zig's fuzzer (each shakedown
-    // property is a fuzz target) and the suite with safety on.
+    // The release tier runs the suite hardened; the nightly tier also runs every property
+    // under Zig's fuzzer (each shakedown property is a fuzz target) and the suite under
+    // ThreadSanitizer.
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
         .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },

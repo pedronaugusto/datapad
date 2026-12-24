@@ -119,10 +119,14 @@ test "emphasis: nested, unmatched, mismatched, and the rule of 3" {
         try expectCase("openers and closers multiple of 3", text, .commonmark, .{}, want);
     }
     {
-        // Nested 20,000 deep: cmark's test of its CommonMark writer; datapad reads it as text and emphasis.
+        // cmark's test of its CommonMark writer: each two stars either side are strong emphasis.
         const text = try join(gpa, &.{ .{ "*", 5000 }, .{ "a", 1 }, .{ "*", 5000 } });
         defer gpa.free(text);
-        try expectCase("nested inlines", text, .commonmark, .{}, null);
+        const inner = try join(gpa, &.{ .{ "<strong>", 2500 }, .{ "a", 1 }, .{ "</strong>", 2500 } });
+        defer gpa.free(inner);
+        const want = try para(gpa, inner);
+        defer gpa.free(want);
+        try expectCase("nested inlines", text, .commonmark, .{}, want);
     }
 }
 
