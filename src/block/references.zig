@@ -103,13 +103,13 @@ pub fn linkLabel(s: []const u8, work: *u64) ?Label {
 
 pub const Destination = struct { range: Range, after: usize };
 
-/// A link destination (§6.6) at `from`: between `<` and `>` with no line
-/// end and no unescaped angle bracket, or a nonempty run with no space or
-/// ASCII control character and its unescaped parentheses balanced. U+0000
-/// is no control character here: it reads as U+FFFD (§2.3).
 /// The deepest a destination's parentheses nest.
 pub const most_parentheses = 32;
 
+/// A link destination (§6.3) at `from`: between `<` and `>` with no line
+/// end and no unescaped angle bracket, or a nonempty run with no space or
+/// ASCII control character and its unescaped parentheses balanced. U+0000
+/// is no control character here: it reads as U+FFFD (§2.3).
 pub fn linkDestination(s: []const u8, from: usize, work: *u64) ?Destination {
     if (from >= s.len) return null;
     if (s[from] == '<') {
@@ -151,7 +151,7 @@ pub fn linkDestination(s: []const u8, from: usize, work: *u64) ?Destination {
 
 pub const Title = struct { range: Range, after: usize };
 
-/// A link title (§6.6) at `from`: between `"` or `'` with that quote only
+/// A link title (§6.3) at `from`: between `"` or `'` with that quote only
 /// escaped inside, or between parentheses with neither unescaped inside.
 /// It may run over lines, but a paragraph's text has no blank one.
 pub fn linkTitle(s: []const u8, from: usize, work: *u64) ?Title {

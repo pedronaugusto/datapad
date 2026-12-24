@@ -30,9 +30,9 @@ pub const Link = struct {
         shortcut,
         /// `<scheme:...>`
         autolink,
-        /// `<local@domain>`
+        /// `<local@domain>`, and GFM's bare addresses.
         email,
-        /// GFM's `www.`, `http://` and bare addresses.
+        /// GFM's bare `www.`, `http://`, `https://` and `ftp://` links.
         extended,
         /// `[[target]]`
         wiki,

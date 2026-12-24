@@ -9,13 +9,14 @@ pub const Extensions = packed struct {
     task_lists: bool = false,
     /// GFM: `~text~` and `~~text~~`.
     strikethrough: bool = false,
-    /// GFM: `www.`, `http://`, `https://` and e-mail addresses linked bare.
+    /// GFM: `www.`, `http://`, `https://` and `ftp://` links and e-mail
+    /// addresses, linked bare.
     autolinks: bool = false,
     /// GFM: raw HTML's disallowed tags filtered by the HTML writer.
     tagfilter: bool = false,
     /// `[[target]]` and `[[target|label]]`.
     wikilinks: bool = false,
-    /// A leading `---` YAML or `+++` TOML block, given as one event.
+    /// A leading `---` YAML or `+++` TOML block, given as the first block.
     front_matter: bool = false,
 
     pub const commonmark: Extensions = .{};
