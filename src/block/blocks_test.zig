@@ -415,6 +415,13 @@ test "spans: from the first marker to the last byte" {
     try testing.expectEqual(want.len, document.blocks().len);
     for (want, document.blocks()) |w, b| try testing.expectEqualStrings(w, b.span.of(text));
 
+    // A table starts at its header, past the definitions before it.
+    const defined = "[a]: /u\n===\n| - |\n";
+    var table = try Document.parse(testing.allocator, defined, .{ .extensions = .{ .tables = true } });
+    defer table.deinit();
+    try testing.expectEqual(1, table.blocks().len);
+    try testing.expectEqualStrings("===\n| - |", table.blocks()[0].span.of(defined));
+
     // A line of `>` alone is the quote's: the list and the item end before it.
     const quoted = "> - a\n>\n> b\n>\n";
     var other = try Document.parse(testing.allocator, quoted, .{});

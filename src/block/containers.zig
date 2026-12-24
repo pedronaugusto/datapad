@@ -619,6 +619,9 @@ const Pass = struct {
         p.generation += 1;
         if (b.line_count == 1) {
             b.kind = .table;
+            // A setext underline of definitions alone took them from the
+            // paragraph's start.
+            b.span.start = .fromRaw(header.start);
             p.tip().kind = .table;
         } else {
             // The paragraph ends a line sooner; the table starts there.

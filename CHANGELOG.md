@@ -38,6 +38,7 @@ follow [Semantic Versioning](https://semver.org/).
   the block's text, and were lost.
 - An indented line after a table in a block quote or a list item, outside it, is indented code, where it was a
   paragraph.
+- A table's span starts at its header row where link reference definitions stood right before it.
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,
