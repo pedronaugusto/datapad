@@ -11,6 +11,7 @@ const Span = @import("../Span.zig");
 const Limits = @import("../Limits.zig");
 const Extensions = @import("../Extensions.zig").Extensions;
 const chars = @import("../scan/chars.zig");
+const Cursor = @import("../scan/line.zig").Cursor;
 const Marks = @import("../scan/Marks.zig");
 const Block = @import("Block.zig");
 const leaves = @import("leaves.zig");
@@ -177,10 +178,7 @@ const Pass = struct {
     line_number: u32 = 0,
     line_start: u32 = 0,
     line: []const u8 = "",
-    offset: u32 = 0,
-    column: u32 = 0,
-    /// The tab at `offset` is taken in part, its rest left as spaces.
-    partial_tab: bool = false,
+    place: Cursor = .{},
     next_nonspace: u32 = 0,
     next_nonspace_column: u32 = 0,
     indent: u32 = 0,
@@ -276,22 +274,14 @@ const Pass = struct {
     /// one last read has the same end, however many open containers each
     /// took their columns of it.
     fn findNextNonspace(p: *Pass) void {
-        if (p.next_nonspace <= p.offset) {
-            var i = p.offset;
-            var cols = p.column;
-            while (i < p.line.len) : (i += 1) {
-                switch (p.line[i]) {
-                    ' ' => cols += 1,
-                    '\t' => cols += 4 - cols % 4,
-                    else => break,
-                }
-            }
-            p.work += i - p.offset;
-            p.blank = i == p.line.len;
-            p.next_nonspace = i;
-            p.next_nonspace_column = cols;
+        if (p.next_nonspace <= p.place.offset) {
+            const end = p.place.nonspace(p.line);
+            p.work += end.offset - p.place.offset;
+            p.blank = end.offset == p.line.len;
+            p.next_nonspace = end.offset;
+            p.next_nonspace_column = end.column;
         }
-        p.indent = p.next_nonspace_column - p.column;
+        p.indent = p.next_nonspace_column - p.place.column;
     }
 
     /// Whether the line's rest from `at` is a thematic break. Each item a
@@ -310,48 +300,24 @@ const Pass = struct {
     }
 
     fn advanceNextNonspace(p: *Pass) void {
-        p.offset = p.next_nonspace;
-        p.column = p.next_nonspace_column;
-        p.partial_tab = false;
+        p.place = .{ .offset = p.next_nonspace, .column = p.next_nonspace_column };
     }
 
     /// Past `columns` columns of a rest that is blank, or all it has: what is
     /// left past an item's own is the content of a code or HTML block in it.
     fn advanceBlank(p: *Pass, columns: u32) void {
-        if (p.indent > columns) p.advanceOffset(columns, true) else p.advanceNextNonspace();
+        if (p.indent > columns) p.advance(columns) else p.advanceNextNonspace();
     }
 
-    /// Past `count` characters, or with `columns` `count` columns, a tab
-    /// counting to its stop and possibly taken in part.
-    fn advanceOffset(p: *Pass, count: u32, columns: bool) void {
-        var left = count;
-        while (left > 0 and p.offset < p.line.len) {
-            if (p.line[p.offset] == '\t') {
-                const to_tab = 4 - p.column % 4;
-                if (columns) {
-                    p.partial_tab = to_tab > left;
-                    const step = @min(to_tab, left);
-                    p.column += step;
-                    if (!p.partial_tab) p.offset += 1;
-                    left -= step;
-                } else {
-                    p.partial_tab = false;
-                    p.column += to_tab;
-                    p.offset += 1;
-                    left -= 1;
-                }
-            } else {
-                p.partial_tab = false;
-                p.offset += 1;
-                p.column += 1;
-                left -= 1;
-            }
-        }
+    /// Past `columns` columns of the line, or all it has: any byte but a tab
+    /// is one.
+    fn advance(p: *Pass, columns: u32) void {
+        p.place.take(p.line, columns);
     }
 
     fn toLineEnd(p: *Pass) void {
-        p.offset = @intCast(p.line.len);
-        p.partial_tab = false;
+        p.place.offset = @intCast(p.line.len);
+        p.place.partial_tab = false;
     }
 
     fn tip(p: *Pass) *Open {
@@ -361,9 +327,7 @@ const Pass = struct {
     fn incorporate(p: *Pass, start: u32, line: []const u8) Error!void {
         p.line_start = start;
         p.line = line;
-        p.offset = 0;
-        p.column = 0;
-        p.partial_tab = false;
+        p.place = .{};
         p.next_nonspace = 0;
         p.no_break_before = 0;
         p.consumed = false;
@@ -440,12 +404,12 @@ const Pass = struct {
                     if (kind == .table) try p.fillRow();
                     try p.addLine();
                     if (kind == .code_block and p.tip().fenced) p.touch();
-                    if (kind == .html_block and p.tip().html.widen(u8) <= 5 and leaves.htmlEnd(p.tip().html, p.line[p.offset..])) {
+                    if (kind == .html_block and p.tip().html.widen(u8) <= 5 and leaves.htmlEnd(p.tip().html, p.line[p.place.offset..])) {
                         p.touch();
                         try p.closeTip();
                     }
                 },
-                else => if (p.offset < p.line.len and !p.blank) {
+                else => if (p.place.offset < p.line.len and !p.blank) {
                     try p.addChild(.paragraph, p.next_nonspace);
                     p.advanceNextNonspace();
                     try p.addLine();
@@ -466,8 +430,8 @@ const Pass = struct {
             .block_quote => {
                 if (p.indent >= 4 or p.next_nonspace >= p.line.len or p.line[p.next_nonspace] != '>') return .failed;
                 p.advanceNextNonspace();
-                p.advanceOffset(1, false);
-                if (p.offset < p.line.len and chars.isSpaceOrTab(p.line[p.offset])) p.advanceOffset(1, true);
+                p.advance(1);
+                if (p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) p.advance(1);
                 return .matched;
             },
             .list => return .matched,
@@ -479,7 +443,7 @@ const Pass = struct {
                     return .matched;
                 }
                 if (p.indent < open.content) return .failed;
-                p.advanceOffset(open.content, true);
+                p.advance(open.content);
                 return .matched;
             },
             .paragraph, .table => return if (p.blank) .failed else .matched,
@@ -495,11 +459,11 @@ const Pass = struct {
                         return .line_done;
                     }
                     var n = open.fence_indent;
-                    while (n > 0 and p.offset < p.line.len and chars.isSpaceOrTab(p.line[p.offset])) : (n -= 1) p.advanceOffset(1, true);
+                    while (n > 0 and p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) : (n -= 1) p.advance(1);
                     return .matched;
                 }
                 if (p.indent >= 4) {
-                    p.advanceOffset(4, true);
+                    p.advance(4);
                     return .matched;
                 }
                 if (p.blank) {
@@ -521,8 +485,8 @@ const Pass = struct {
         if (!indented and rest.len > 0) {
             if (rest[0] == '>') {
                 p.advanceNextNonspace();
-                p.advanceOffset(1, false);
-                if (p.offset < p.line.len and chars.isSpaceOrTab(p.line[p.offset])) p.advanceOffset(1, true);
+                p.advance(1);
+                if (p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) p.advance(1);
                 try p.closeUnmatched();
                 try p.addChild(.block_quote, at);
                 return .container;
@@ -554,7 +518,7 @@ const Pass = struct {
                 const interrupting = kind == .paragraph or (!p.all_closed and !p.blank and p.tip().kind == .paragraph);
                 if (leaves.htmlStart(rest, interrupting)) |html| {
                     try p.closeUnmatched();
-                    try p.addChild(.html_block, p.offset);
+                    try p.addChild(.html_block, p.place.offset);
                     p.tip().html = html;
                     p.record().data = .{ .html = html };
                     return .leaf;
@@ -599,10 +563,10 @@ const Pass = struct {
         // lazily included, and no table; one in a container the line left has
         // ended.
         if (indented and p.tip().kind != .paragraph and kind != .table and !p.blank) {
-            p.advanceOffset(4, true);
+            p.advance(4);
             try p.closeUnmatched();
-            try p.addChild(.code_block, p.offset);
-            p.record().data = .{ .code = .{ .fenced = false, .info = .init(p.line_start + p.offset, p.line_start + p.offset) } };
+            try p.addChild(.code_block, p.place.offset);
+            p.record().data = .{ .code = .{ .fenced = false, .info = .init(p.line_start + p.place.offset, p.line_start + p.place.offset) } };
             return .leaf;
         }
         return .none;
@@ -649,8 +613,8 @@ const Pass = struct {
     /// Counts the empty cells the table's row at the place reached is given,
     /// one for each column it lacks.
     fn fillRow(p: *Pass) Error!void {
-        const at = p.line_start + p.offset;
-        const row = p.line[p.offset..];
+        const at = p.line_start + p.place.offset;
+        const row = p.line[p.place.offset..];
         p.work += row.len;
         const columns: usize = p.record().data.table;
         p.filled = p.filled.add(.fromRaw(@intCast(columns -| leaves.Cells.count(row)))) catch return p.fail(.cells, at, error.TooManyCells);
@@ -669,25 +633,22 @@ const Pass = struct {
         if (container == .paragraph and ((m.ordered and m.start != 1) or leaves.isBlank(rest[m.width..]))) return null;
         const marker_offset = p.indent;
         p.advanceNextNonspace();
-        p.advanceOffset(@intCast(m.width), true);
-        const spaces_column = p.column;
-        const spaces_offset = p.offset;
+        p.advance(@intCast(m.width));
+        const spaces = p.place;
         while (true) {
-            p.advanceOffset(1, true);
-            if (p.column - spaces_column >= 5 or p.offset >= p.line.len or !chars.isSpaceOrTab(p.line[p.offset])) break;
+            p.advance(1);
+            if (p.place.column - spaces.column >= 5 or p.place.offset >= p.line.len or !chars.isSpaceOrTab(p.line[p.place.offset])) break;
         }
-        const blank_item = p.offset >= p.line.len;
-        const spaces_after = p.column - spaces_column;
+        const blank_item = p.place.offset >= p.line.len;
+        const spaces_after = p.place.column - spaces.column;
         var padding: u32 = @intCast(m.width + spaces_after);
         if (spaces_after >= 5 or spaces_after < 1 or blank_item) {
             // Content indented five columns or more is indented code
             // inside the item: the item's content starts one space after
             // the marker.
             padding = @intCast(m.width + 1);
-            p.column = spaces_column;
-            p.offset = spaces_offset;
-            p.partial_tab = false;
-            if (p.offset < p.line.len and chars.isSpaceOrTab(p.line[p.offset])) p.advanceOffset(1, true);
+            p.place = spaces;
+            if (p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) p.advance(1);
         }
         return .{ .ordered = m.ordered, .start = m.start, .char = m.char, .content = marker_offset + padding };
     }
@@ -730,11 +691,11 @@ const Pass = struct {
     /// The rest of the line, from the place reached, to the leaf at the
     /// tip; a tab taken in part gives its rest as spaces.
     fn addLine(p: *Pass) Error!void {
-        var start = p.offset;
+        var start = p.place.offset;
         var spaces: u8 = 0;
-        if (p.partial_tab) {
+        if (p.place.partial_tab) {
             start += 1;
-            spaces = @intCast(4 - p.column % 4);
+            spaces = p.place.rest();
         }
         try p.lines.append(p.gpa, .{ .start = p.line_start + start, .end = p.line_start + @as(u32, @intCast(p.line.len)), .spaces = spaces });
         p.record().line_count += 1;

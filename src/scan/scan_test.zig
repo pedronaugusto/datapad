@@ -3,7 +3,7 @@
 //! points either side of an offset are std's own decoding of the text.
 const std = @import("std");
 const shakedown = @import("shakedown");
-const line = @import("line.zig");
+const Cursor = @import("line.zig").Cursor;
 const chars = @import("chars.zig");
 
 const testing = std.testing;
@@ -25,25 +25,28 @@ test "columns: taken in any split, the cursor lands where expanding the tabs say
                 column = if (c == '\t') (column / 4 + 1) * 4 else column + 1;
             }
             starts[n] = column;
-            // The blank run ahead, in columns.
+            // The blank run ahead.
             var blank_end: usize = 0;
             while (blank_end < n and text[blank_end] != 'x') blank_end += 1;
-            const blank = starts[blank_end];
-            try testing.expectEqual(blank, (line.Cursor{}).indent(text));
+            const blank: Cursor = .{ .offset = @intCast(blank_end), .column = starts[blank_end] };
+            try testing.expectEqual(blank, (Cursor{}).nonspace(text));
             // Two takes in any split: together, as one take of their sum.
-            const first = gen.intRange(s, u32, 0, 12);
-            const second = gen.intRange(s, u32, 0, 12);
-            var a: line.Cursor = .{};
-            const got = a.take(text, first) + a.take(text, second);
-            var b: line.Cursor = .{};
-            try testing.expectEqual(b.take(text, first + second), got);
-            try testing.expectEqual(b.column, a.column);
-            try testing.expectEqual(b.offset, a.offset);
-            try testing.expectEqual(@min(first + second, blank), got);
-            // The cursor is on the byte whose span holds its column.
+            const first = gen.intRange(s, u32, 0, 24);
+            const second = gen.intRange(s, u32, 0, 24);
+            var a: Cursor = .{};
+            a.take(text, first);
+            a.take(text, second);
+            var b: Cursor = .{};
+            b.take(text, first + second);
+            try testing.expectEqual(b, a);
+            try testing.expectEqual(@min(first + second, starts[n]), a.column);
+            // The cursor is on the byte whose columns hold its own, a tab taken
+            // in part where it is past that byte's first.
             try testing.expect(a.column >= starts[a.offset]);
-            if (a.offset < n) try testing.expect(a.column < starts[a.offset + 1] or a.taken == 0);
-            try testing.expectEqual(blank - a.column, a.indent(text));
+            if (a.offset < n) try testing.expect(a.column < starts[a.offset + 1]);
+            try testing.expectEqual(a.column != starts[a.offset], a.partial_tab);
+            if (a.partial_tab) try testing.expectEqual(starts[a.offset + 1] - a.column, a.rest());
+            if (a.column <= blank.column) try testing.expectEqual(blank, a.nonspace(text));
         }
     }.one, .{ .cases = 5000, .seed = 0x4c0 });
 }
