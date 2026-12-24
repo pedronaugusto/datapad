@@ -48,7 +48,9 @@ pub const Node = union(enum) {
     heading: struct { level: Block.Level, setext: bool },
     list: struct { ordered: bool, start: u32, tight: bool, marker: u8 },
     item,
-    /// `info`'s first word is the language; empty for indented code.
+    /// `info` is the info string as written, empty for indented code: its
+    /// first word, once its escapes and references are resolved, is the
+    /// language.
     code_block: struct { fenced: bool, info: Span },
     html_block,
     front_matter,
