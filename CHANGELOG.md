@@ -33,6 +33,7 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- datapad compiles for 32-bit systems, where the lookup of a named character reference did not.
 - A line of `>` alone between the items of a list in a block quote makes the list loose, as a blank line does outside
   one: `> - a`, `>`, `> - b` has its items in paragraphs. The item before such a line, and a list that ends before
   one, end on their own last line.

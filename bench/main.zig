@@ -37,7 +37,7 @@ const Context = struct {
     seen: u64 = 0,
 
     fn run(c: *Context, units: u64) Error!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var document = try datapad.Document.parse(c.gpa, c.text, .{ .extensions = all, .limits = .{ .depth = .literal(1024) } });
             defer document.deinit();
             var events = try datapad.Events.init(c.gpa, &document);

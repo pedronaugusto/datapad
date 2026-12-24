@@ -4811,8 +4811,8 @@ const slots = [_]u16{
 /// The reference named `name` (without `&` and `;`), or null.
 pub fn lookup(name: []const u8) ?Entity {
     if (name.len == 0 or name.len > longest) return null;
-    const seed = seeds[hash(name, 0) % seeds.len];
-    const entity = entities[slots[hash(name, seed) % slots.len]];
+    const seed = seeds[@intCast(hash(name, 0) % seeds.len)];
+    const entity = entities[slots[@intCast(hash(name, seed) % slots.len)]];
     for (entity.name, 0..) |c, i| {
         if (i >= name.len or name[i] != c) return null;
     }
