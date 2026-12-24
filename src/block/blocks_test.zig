@@ -69,6 +69,81 @@ test "lists: a blank line between items, or between two blocks an item holds, ma
         \\      |c
         \\
     );
+    // Between a quoted list's items it is a blank line of the list's.
+    try expect("> - a\n>\n> - b\n", .{},
+        \\quote
+        \\  list - loose
+        \\    item
+        \\      para
+        \\        |a
+        \\    item
+        \\      para
+        \\        |b
+        \\
+    );
+    try expect("> 1. a\n> \n> 2. b\n", .{},
+        \\quote
+        \\  list 1. loose
+        \\    item
+        \\      para
+        \\        |a
+        \\    item
+        \\      para
+        \\        |b
+        \\
+    );
+    try expect("> - a\n>   - b\n>\n> - c\n", .{},
+        \\quote
+        \\  list - loose
+        \\    item
+        \\      para
+        \\        |a
+        \\      list - tight
+        \\        item
+        \\          para
+        \\            |b
+        \\    item
+        \\      para
+        \\        |c
+        \\
+    );
+    try expect("- > - a\n  >\n  > - b\n", .{},
+        \\list - tight
+        \\  item
+        \\    quote
+        \\      list - loose
+        \\        item
+        \\          para
+        \\            |a
+        \\        item
+        \\          para
+        \\            |b
+        \\
+    );
+    // Indented code ends before it, as it does before a blank line.
+    try expect("> -     a\n>\n> - b\n", .{},
+        \\quote
+        \\  list - loose
+        \\    item
+        \\      code
+        \\        |a
+        \\    item
+        \\      para
+        \\        |b
+        \\
+    );
+    // After the last item it loosens nothing.
+    try expect("> - a\n> - b\n>\n", .{},
+        \\quote
+        \\  list - tight
+        \\    item
+        \\      para
+        \\        |a
+        \\    item
+        \\      para
+        \\        |b
+        \\
+    );
     // A fenced block's blank lines are its own.
     try expect("- ```\n  b\n\n\n  ```\n- c\n", .{},
         \\list - tight
@@ -284,6 +359,14 @@ test "spans: from the first marker to the last byte" {
     const want = [_][]const u8{ "> - a\n>   b", "- a\n>   b", "- a\n>   b", "a\n>   b", "```x\ny\n```" };
     try testing.expectEqual(want.len, document.blocks().len);
     for (want, document.blocks()) |w, b| try testing.expectEqualStrings(w, b.span.of(text));
+
+    // A line of `>` alone is the quote's: the list and the item end before it.
+    const quoted = "> - a\n>\n> b\n>\n";
+    var other = try Document.parse(testing.allocator, quoted, .{});
+    defer other.deinit();
+    const parts = [_][]const u8{ "> - a\n>\n> b\n>", "- a", "- a", "a", "b" };
+    try testing.expectEqual(parts.len, other.blocks().len);
+    for (parts, other.blocks()) |w, b| try testing.expectEqualStrings(w, b.span.of(quoted));
 }
 
 test "lines: an offset's line and column, every line ending" {

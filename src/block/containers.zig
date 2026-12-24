@@ -359,10 +359,10 @@ const Pass = struct {
         p.no_break_before = 0;
         p.consumed = false;
         const old_tip = p.stack.items.len - 1;
-        const raw_blank = leaves.isBlank(line);
 
-        // The open blocks this line continues.
+        // The open blocks this line continues, and the deepest quote of them.
         var container: usize = 0;
+        var quote: ?usize = null;
         // Once the rest of the line is blank: the lists and items continued since.
         var walk: ?BlankWalk = null;
         while (container < old_tip) {
@@ -381,6 +381,7 @@ const Pass = struct {
             switch (try p.continues(container + 1)) {
                 .matched => {
                     container += 1;
+                    if (kind == .block_quote) quote = container;
                     if (walk) |*w| if (kind == .list or kind == .item) {
                         w.container = container;
                         if (kind == .item) w.advanced = true;
@@ -399,10 +400,14 @@ const Pass = struct {
             .code_block, .html_block => true,
             else => false,
         };
+        var opened = false;
         while (!leaf) {
             p.findNextNonspace();
             switch (try p.starts(container)) {
-                .container => container = p.stack.items.len - 1,
+                .container => {
+                    container = p.stack.items.len - 1;
+                    opened = true;
+                },
                 .leaf => {
                     container = p.stack.items.len - 1;
                     leaf = true;
@@ -437,7 +442,10 @@ const Pass = struct {
                 },
             }
         }
-        if (!raw_blank) p.touch();
+        // A line of no more than the markers of quotes it continues is a blank
+        // line inside the deepest: that quote's own, and no part of a list in
+        // it, which it makes loose as a blank line does outside a quote.
+        if (!p.blank or opened) p.touch() else if (quote) |i| p.extend(&p.stack.items[i]);
     }
 
     /// The line ends the open block at `i` or goes on in it.
@@ -721,9 +729,13 @@ const Pass = struct {
     /// theirs, passed down to each as its child closes.
     fn touch(p: *Pass) void {
         const t = p.tip();
-        if (t.kind == .document) return;
-        t.end_line = p.line_number;
-        p.blocks.items[t.block].span.end = .fromRaw(p.line_start + @as(u32, @intCast(p.line.len)));
+        if (t.kind != .document) p.extend(t);
+    }
+
+    /// The line's end is the end of the open block `o`.
+    fn extend(p: *Pass, o: *Open) void {
+        o.end_line = p.line_number;
+        p.blocks.items[o.block].span.end = .fromRaw(p.line_start + @as(u32, @intCast(p.line.len)));
     }
 
     fn closeUnmatched(p: *Pass) Error!void {
