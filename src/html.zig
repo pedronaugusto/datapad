@@ -266,12 +266,10 @@ fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
         .code_block => |c| {
             try s.cr();
             try s.put("<pre><code");
-            const info = c.info.of(text);
-            var word_end: usize = 0;
-            while (word_end < info.len and info[word_end] != ' ' and info[word_end] != '\t') word_end += 1;
-            if (word_end != 0) {
+            const language = resolve.firstWord(c.info.of(text));
+            if (language.len != 0) {
                 try s.put(" class=\"language-");
-                try unescaped(s.w, info[0..word_end]);
+                try unescaped(s.w, language);
                 try s.put("\"");
             }
             try s.put(">");
@@ -595,6 +593,18 @@ test "the tagfilter writes a disallowed tag as text where its name ends its line
 test "a task list item starts with a paragraph: a heading's brackets are its text" {
     try expectRendered("<ul>\n<li>\n<h1>[ ] plan</h1>\n</li>\n</ul>\n", "- # [ ] plan\n", .{});
     try expectRendered("<ul>\n<li><input disabled=\"\" type=\"checkbox\"> plan</li>\n</ul>\n", "- [ ] plan\n", .{});
+}
+
+test "a code block's language is one word, whatever spells the whitespace after it" {
+    const zig = "<pre><code class=\"language-zig\">x\n</code></pre>\n";
+    for ([_][]const u8{ "zig", "zig x", "zig&#32;x", "zig&Tab;x", "zig&NewLine;x", "zig&#xC;x", "zig\x0cx", "zig\x0bx", "&#32;zig x", "&#122;ig x" }) |info| {
+        var text: [32]u8 = undefined;
+        try expectRendered(zig, try std.mem.print(&text, "```{s}\nx\n```\n", .{info}), .{});
+    }
+    // An escape and any other reference are the word's.
+    try expectRendered("<pre><code class=\"language-a\\&amp;*\u{a0}b\">x\n</code></pre>\n", "~~~ a\\\\&amp;\\*&nbsp;b c\nx\n~~~\n", .{});
+    // One of whitespace alone names none.
+    try expectRendered("<pre><code>x\n</code></pre>\n", "```&#32;&Tab;\nx\n```\n", .{});
 }
 
 test "a title over lines is its lines, without what their containers put before them" {

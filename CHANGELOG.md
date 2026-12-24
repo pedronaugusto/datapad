@@ -41,6 +41,8 @@ follow [Semantic Versioning](https://semver.org/).
 - An indented line after a table in a block quote or a list item, outside it, is indented code, where it was a
   paragraph.
 - A table's span starts at its header row where link reference definitions stood right before it.
+- A code block's `language-` class is one word: a reference to whitespace in its info string ends the word, as a space
+  does. ` ```zig&#32;x ` has the class `language-zig`, where it had `x` as a second.
 - An autolink's character references are read, in its destination and in its text, where they are `reference` events:
   `<https://a.b/?c&amp;d>` links to `https://a.b/?c&d`.
 - `Events.memory` follows the Markdown in the longest paragraph and not its length alone: a long line of text takes a

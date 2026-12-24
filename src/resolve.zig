@@ -114,6 +114,37 @@ pub fn bytes(w: *Writer, text: []const u8, place: Place, comptime emit: Emit) Wr
     try emit(w, text[run..]);
 }
 
+/// The first word of what `text` means, as `text` spells it: an info string's language. Whitespace
+/// ends a word however it is spelled, so a reference to a space or a line ending does, and none is
+/// in what `bytes` writes of the word.
+pub fn firstWord(text: []const u8) []const u8 {
+    var start: usize = 0;
+    var at: usize = 0;
+    while (at < text.len) {
+        var first: u21 = text[at];
+        var end = at + 1;
+        if (text[at] == '\\' and end < text.len and chars.isAsciiPunctuation(text[end])) {
+            end += 1;
+        } else if (text[at] == '&') {
+            // The writer's reading is not the parse's: its steps are not counted.
+            var steps: u64 = 0;
+            if (inline_pass.reference.at(text, at, &steps)) |r| {
+                first = r.first;
+                end = r.end;
+            }
+        }
+        switch (first) {
+            ' ', '\t'...'\r' => {
+                if (at != start) break;
+                start = end;
+            },
+            else => {},
+        }
+        at = end;
+    }
+    return text[start..at];
+}
+
 /// `link`'s destination as written in `document`'s text, resolved: the URL it means, `mailto:` before an
 /// e-mail address and `http://` before a bare `www.` one. An autolink's has references and no
 /// escapes; an address's, a bare one's and a wikilink's have neither: it is the URL, which `emit`
