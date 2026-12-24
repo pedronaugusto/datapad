@@ -51,6 +51,23 @@ test "a wikilink's target is its destination and, with no label, its text as wri
     );
 }
 
+test "an autolink's references are read, in its URL and in its text, and its backslashes are its own" {
+    try expectHtml("<https://example.com/?a=1&amp;b=2>\n", .{}, "<p><a href=\"https://example.com/?a=1&amp;b=2\">https://example.com/?a=1&amp;b=2</a></p>\n");
+    try expectHtml("<http://a/&eacute;&nope;\\&#42;*>\n", .{}, "<p><a href=\"http://a/%C3%A9&amp;nope;%5C**\">http://a/\u{e9}&amp;nope;\\**</a></p>\n");
+    try expectHtml("| <http://a/\\|&lt;> |\n|---|\n", .{ .extensions = .{ .tables = true } }, "<table>\n<thead>\n<tr>\n<th><a href=\"http://a/%7C%3C\">http://a/|&lt;</a></th>\n</tr>\n</thead>\n</table>\n");
+    // A bare URL is as written, as cmark-gfm has it.
+    try expectHtml("http://a.b/?a=1&amp;b=2\n", .{ .extensions = .{ .autolinks = true } }, "<p><a href=\"http://a.b/?a=1&amp;amp;b=2\">http://a.b/?a=1&amp;amp;b=2</a></p>\n");
+    try dump.expect("<ab:&amp;>", .{},
+        \\<para
+        \\  <link autolink "ab:&amp;"
+        \\    "ab:"
+        \\    &U+0026
+        \\  >link autolink "ab:&amp;"
+        \\>para
+        \\
+    );
+}
+
 test "a label is read as a link's text, and may run over lines" {
     try dump.expect("[[packages|the *packages* road\nplan]]", wiki,
         \\<para

@@ -219,7 +219,7 @@ test "safe by default: a destination that is let through is written as unsafe wr
         const markdown = try std.mem.concat(a, u8, &.{ "[a](", url, ")\n" });
         try std.testing.expectEqualStrings("<p><a href=\"\">a</a></p>\n", try renderSafe(a, markdown, .commonmark));
     }
-    // A wikilink's target and an autolink's have nothing to resolve: what is written is the URL.
+    // A wikilink's target has nothing to resolve: what is written is the URL.
     try std.testing.expectEqualStrings("<p><a href=\"\">x</a> <a href=\"java&amp;#115;cript:x\">y</a> <a href=\"javascript%5C:x\">z</a> <img src=\"\" alt=\"w\" /></p>\n", try renderSafe(a, "[[JavaScript:x|x]] [[java&#115;cript:x|y]] [[javascript\\:x|z]] ![[file:x|w]]\n", .{ .wikilinks = true }));
     try std.testing.expectEqualStrings("<p><a href=\"\">FILE:x</a> <a href=\"mailto:a@b.c\">a@b.c</a></p>\n", try renderSafe(a, "<FILE:x> <a@b.c>\n", .commonmark));
 }

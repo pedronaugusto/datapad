@@ -378,19 +378,21 @@ const Parser = struct {
         return at;
     }
 
-    /// The text from `start` to `end`, which no construct is read in; in a
-    /// cell, each `|` in it an escape.
-    fn literal(p: *Parser, start: usize, end: usize) void {
-        var from = start;
-        if (p.place == .cell) {
-            p.work.* += end - start;
-            while (std.mem.findScalarPos(u8, p.s[0..end], from, '|')) |bar| {
-                if (bar > from) _ = p.add(from, bar, .text, 0, 0);
-                _ = p.add(bar, bar + 1, .escape, 0, 0);
-                from = bar + 1;
-            }
+    /// A link's text that is its URL, from the end of the item last added to
+    /// `end`: no construct is read in it, but in a cell each `|` is an
+    /// escape, and with `references` a character reference is one.
+    fn literal(p: *Parser, end: usize, references: bool) void {
+        const s = p.s[0..end];
+        p.work.* += end - p.pos;
+        while (p.pos < end) {
+            if (p.place == .cell and s[p.pos] == '|') {
+                _ = p.add(p.pos, p.pos + 1, .escape, 0, 0);
+            } else if (references and s[p.pos] == '&') {
+                if (reference.at(s, p.pos, p.work)) |r| {
+                    _ = p.add(p.pos, r.end, .reference, r.first, r.second);
+                } else p.pos += 1;
+            } else p.pos += 1;
         }
-        _ = p.add(from, end, .text, 0, 0);
     }
 
     /// Reads from `pos`: the leaf's start, or past a task marker.
@@ -734,7 +736,8 @@ const Parser = struct {
             .span = leaf.spanOf(f.start, f.end),
         }, 0);
         _ = p.add(f.start, f.start, .link_open, r, 0);
-        p.literal(f.start, f.end);
+        // As written: cmark-gfm decodes no reference in one.
+        p.literal(f.end, false);
         _ = p.add(f.end, f.end, .link_close, r, 0);
     }
 
@@ -750,7 +753,7 @@ const Parser = struct {
                 .span = leaf.spanOf(start, a.end),
             }, 0);
             _ = p.add(start, start + 1, .link_open, r, 0);
-            p.literal(start + 1, a.end - 1);
+            p.literal(a.end - 1, true);
             _ = p.add(a.end - 1, a.end, .link_close, r, 0);
             return;
         }

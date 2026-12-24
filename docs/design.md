@@ -155,6 +155,9 @@ owns the whole operation, so its diagnostics get either.
   a bare URL, a destination, a title, raw HTML, a code span and a label each hold
   the pipe. The leaf's joined text leaves those backslashes out; spans still cover
   them, a destination's and a title's are as written, and the writers take them out.
+- An autolink's URL and text have their character references read, as CommonMark asks of everything but
+  code (§2.5) and cmark does; commonmark.js leaves them as written, and no example of the spec has one. Its
+  backslashes are its own (§6.5). A bare URL is as written, as cmark-gfm has it.
 - A bare URL (`www.`, `http://`) is no link while a bracket still open can make a
   link or an image, as cmark-gfm reads it: `[see http://a.b](x)` is a link to `x`.
   So one after a `[` never closed is text.

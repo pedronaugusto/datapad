@@ -49,6 +49,39 @@ pub fn pipes(w: *Writer, text: []const u8, comptime emit: Emit) Writer.Error!voi
     try emit(w, text[run..]);
 }
 
+/// An autolink's `text` resolved: each reference's code points in place of what spells them
+/// (§2.5), and a cell's `\|` a pipe. No other backslash escapes anything in one (§2.4).
+fn autolink(w: *Writer, text: []const u8, place: Place, comptime emit: Emit) Writer.Error!void {
+    var at: usize = 0;
+    var run: usize = 0;
+    while (at < text.len) {
+        if (place == .cell and std.mem.startsWith(u8, text[at..], "\\|")) {
+            try emit(w, text[run..at]);
+            run = at + 1;
+            at += 2;
+        } else if (try reference(w, text, run, at, emit)) |end| {
+            at = end;
+            run = end;
+        } else at += 1;
+    }
+    try emit(w, text[run..]);
+}
+
+/// Where `text[at]` starts a reference, writes `text[run..at]` and the reference's code points,
+/// and gives where it ends; null where none does.
+fn reference(w: *Writer, text: []const u8, run: usize, at: usize, comptime emit: Emit) Writer.Error!?usize {
+    if (text[at] != '&') return null;
+    // The writer's reading is not the parse's: its steps are not counted.
+    var steps: u64 = 0;
+    const r = inline_pass.reference.at(text, at, &steps) orelse return null;
+    try emit(w, text[run..at]);
+    var buffer: [8]u8 = undefined;
+    var len = std.unicode.utf8Encode(r.first, &buffer) catch aegis.assert.never("a reference's code point is a scalar value");
+    if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
+    try emit(w, buffer[0..len]);
+    return r.end;
+}
+
 /// `text` resolved: each escape's character and each reference's code points in place of
 /// what spells them.
 pub fn bytes(w: *Writer, text: []const u8, place: Place, comptime emit: Emit) Writer.Error!void {
@@ -73,36 +106,31 @@ pub fn bytes(w: *Writer, text: []const u8, place: Place, comptime emit: Emit) Wr
             run = at;
             continue;
         }
-        // The writer's reading is not the parse's: its steps are not counted.
-        var steps: u64 = 0;
-        if (c == '&') if (inline_pass.reference.at(text, at, &steps)) |r| {
-            try emit(w, text[run..at]);
-            var buffer: [8]u8 = undefined;
-            var len = std.unicode.utf8Encode(r.first, &buffer) catch aegis.assert.never("a reference's code point is a scalar value");
-            if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
-            try emit(w, buffer[0..len]);
-            at = r.end;
-            run = at;
-            continue;
-        };
-        at += 1;
+        if (try reference(w, text, run, at, emit)) |end| {
+            at = end;
+            run = end;
+        } else at += 1;
     }
     try emit(w, text[run..]);
 }
 
 /// `link`'s destination as written in `document`'s text, resolved: the URL it means, `mailto:` before an
-/// e-mail address and `http://` before a bare `www.` one. An autolink's, an address's and a
-/// wikilink's destination has no escapes to resolve: it is the URL, which `emit` writes as any.
+/// e-mail address and `http://` before a bare `www.` one. An autolink's has references and no
+/// escapes; an address's, a bare one's and a wikilink's have neither: it is the URL, which `emit`
+/// writes as any.
 pub fn destination(w: *Writer, document: *const Document, link: Link, comptime emit: Emit) Writer.Error!void {
     const written = link.destination.of(document.text());
     const place = placeOf(document, link.destination.start);
     if (link.kind == .email) try w.writeAll("mailto:");
     if (link.kind == .extended and std.mem.startsWith(u8, written, "www.")) try w.writeAll("http://");
-    if (link.kind == .autolink or link.kind == .email or link.kind == .extended or link.kind == .wiki) return switch (place) {
-        .cell => pipes(w, written, emit),
-        .other => emit(w, written),
-    };
-    try bytes(w, written, place, emit);
+    switch (link.kind) {
+        .autolink => try autolink(w, written, place, emit),
+        .email, .extended, .wiki => switch (place) {
+            .cell => try pipes(w, written, emit),
+            .other => try emit(w, written),
+        },
+        .inline_, .reference, .collapsed, .shortcut => try bytes(w, written, place, emit),
+    }
 }
 
 /// The title `written` spans in `document`'s text, resolved: its part of each content line it
