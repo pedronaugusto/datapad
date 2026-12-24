@@ -36,6 +36,8 @@ follow [Semantic Versioning](https://semver.org/).
   one, end on their own last line.
 - A line of spaces in a code block or an HTML block inside a list item keeps those past the item's indentation: they are
   the block's text, and were lost.
+- An indented line after a table in a block quote or a list item, outside it, is indented code, where it was a
+  paragraph.
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,

@@ -159,6 +159,37 @@ test "lists: a blank line between items, or between two blocks an item holds, ma
     );
 }
 
+test "indented code follows a table in a quote or a list it left, and no lazy paragraph" {
+    const tables: Document.Options = .{ .extensions = .{ .tables = true } };
+    try expect("> | a |\n> |---|\n> | b |\n    code\n", tables,
+        \\quote
+        \\  table 1
+        \\    || a |
+        \\    ||---|
+        \\    || b |
+        \\code
+        \\  |code
+        \\
+    );
+    // Four columns are the item's two and two more: a row of its table.
+    try expect("- | a |\n  |---|\n    b\n", tables,
+        \\list - tight
+        \\  item
+        \\    table 1
+        \\      || a |
+        \\      ||---|
+        \\      |b
+        \\
+    );
+    try expect("> a\n    b\n", tables,
+        \\quote
+        \\  para
+        \\    |a
+        \\    |b
+        \\
+    );
+}
+
 test "blank lines in a code or HTML block inside items keep the columns past the items'" {
     try expect("- ```\n  a\n      \n \n  b\n  ```\n", .{}, "list - tight\n  item\n    code ``\n" ++
         "      |a\n" ++

@@ -593,8 +593,10 @@ const Pass = struct {
             p.tip().content = m.content;
             return .container;
         };
-        // Indented code interrupts neither a paragraph nor a table.
-        if (indented and p.tip().kind != .paragraph and p.tip().kind != .table and !p.blank) {
+        // Indented code interrupts no paragraph, one the line would go on
+        // lazily included, and no table; one in a container the line left has
+        // ended.
+        if (indented and p.tip().kind != .paragraph and kind != .table and !p.blank) {
             p.advanceOffset(4, true);
             try p.closeUnmatched();
             try p.addChild(.code_block, p.offset);
