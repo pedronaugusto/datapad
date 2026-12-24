@@ -159,6 +159,30 @@ test "lists: a blank line between items, or between two blocks an item holds, ma
     );
 }
 
+test "blank lines in a code or HTML block inside items keep the columns past the items'" {
+    try expect("- ```\n  a\n      \n \n  b\n  ```\n", .{}, "list - tight\n  item\n    code ``\n" ++
+        "      |a\n" ++
+        "      |    \n" ++
+        "      |\n" ++
+        "      |b\n");
+    // Each item takes its own, the same on every line of a run.
+    try expect("- 1. ```\n       \n       \n     \n", .{}, "list - tight\n  item\n    list 1. tight\n      item\n        code ``\n" ++
+        "          |  \n" ++
+        "          |  \n" ++
+        "          |\n");
+    // Of a tab, what the item leaves: two columns.
+    try expect("- ```\n\t\n", .{}, "list - tight\n  item\n    code ``\n" ++
+        "      |  \n");
+    try expect("-     a\n         \n      b\n", .{}, "list - tight\n  item\n    code\n" ++
+        "      |a\n" ++
+        "      |   \n" ++
+        "      |b\n");
+    try expect("- <pre>\n    \n  </pre>\n", .{}, "list - tight\n  item\n    html 1\n" ++
+        "      |<pre>\n" ++
+        "      |  \n" ++
+        "      |</pre>\n");
+}
+
 test "list items: markers, starts, interruptions and their content's indentation" {
     try expect("1. a\n2. b\n3) c\n", .{},
         \\list 1. tight

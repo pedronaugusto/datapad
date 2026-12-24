@@ -34,6 +34,8 @@ follow [Semantic Versioning](https://semver.org/).
 - A line of `>` alone between the items of a list in a block quote makes the list loose, as a blank line does outside
   one: `> - a`, `>`, `> - b` has its items in paragraphs. The item before such a line, and a list that ends before
   one, end on their own last line.
+- A line of spaces in a code block or an HTML block inside a list item keeps those past the item's indentation: they are
+  the block's text, and were lost.
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,

@@ -204,7 +204,8 @@ const Pass = struct {
     /// rest, and it reads each line for itself.
     blank_walk: ?BlankWalk = null,
 
-    const BlankWalk = struct { generation: u64, from: usize, container: usize, advanced: bool };
+    /// `columns` are those the items walked take of the rest, together.
+    const BlankWalk = struct { generation: u64, from: usize, container: usize, columns: u32 };
 
     fn deinit(p: *Pass) void {
         const gpa = p.gpa;
@@ -312,6 +313,12 @@ const Pass = struct {
         p.partial_tab = false;
     }
 
+    /// Past `columns` columns of a rest that is blank, or all it has: what is
+    /// left past an item's own is the content of a code or HTML block in it.
+    fn advanceBlank(p: *Pass, columns: u32) void {
+        if (p.indent > columns) p.advanceOffset(columns, true) else p.advanceNextNonspace();
+    }
+
     /// Past `count` characters, or with `columns` `count` columns, a tab
     /// counting to its stop and possibly taken in part.
     fn advanceOffset(p: *Pass, count: u32, columns: bool) void {
@@ -371,20 +378,21 @@ const Pass = struct {
             if (p.blank and walk == null) {
                 if (p.blank_walk) |w| if (w.generation == p.generation and w.from == container) {
                     walk = w;
-                    if (w.advanced) p.advanceNextNonspace();
+                    p.advanceBlank(w.columns);
                     container = w.container;
                     continue;
                 };
-                walk = .{ .generation = p.generation, .from = container, .container = container, .advanced = false };
+                walk = .{ .generation = p.generation, .from = container, .container = container, .columns = 0 };
             }
             const kind = p.stack.items[container + 1].kind;
+            const content = p.stack.items[container + 1].content;
             switch (try p.continues(container + 1)) {
                 .matched => {
                     container += 1;
                     if (kind == .block_quote) quote = container;
                     if (walk) |*w| if (kind == .list or kind == .item) {
                         w.container = container;
-                        if (kind == .item) w.advanced = true;
+                        w.columns +|= content; // a list's is zero
                     };
                 },
                 .failed => break,
@@ -465,7 +473,7 @@ const Pass = struct {
                 if (p.blank) {
                     // An item may begin with one blank line, not two.
                     if (!open.has_children) return .failed;
-                    p.advanceNextNonspace();
+                    p.advanceBlank(open.content);
                     return .matched;
                 }
                 if (p.indent < open.content) return .failed;
