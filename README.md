@@ -68,8 +68,8 @@ item, code block, HTML block, front matter, table, table head, row and cell, emp
 image). Between them come `text` (never across a line: a paragraph's lines arrive as text, break, text), `escape`,
 `reference` (an entity's or a numeric reference's code points), `code` (a code span's content after the spec's
 stripping), `html`, `spaces` (the columns left of a tab a container took part of, before a code or HTML block's line),
-`soft_break`, `hard_break`, `rule` and `task`. Text the spec rewrites is given as its source span
-and its meaning, never as a copy, so every event maps back to the source.
+`soft_break`, `hard_break`, `rule` and `task`. Text the spec rewrites is given as its source span and its meaning,
+never as a copy, so every event maps back to the source.
 
 A `Link` says how it was written (inline, reference, collapsed, shortcut, autolink, email, extended, wiki) and gives
 its destination's span as written; `writeDestination` unescapes it, a table cell's `\|` too, and decodes its
@@ -135,13 +135,12 @@ heading slugs, and reading files.
 examples, and every one of the GFM spec's 24 extension examples, read from the specs as they are published and
 compared byte for byte.
 
-cmark's and cmark-gfm's pathological inputs, 26 of them, and 18 shapes of datapad's own are held to a
-bound of 48 steps per input byte, and each of cmark's to the HTML its test expects. Properties over generated Markdown hold
-the block table's and the stream's guarantees under every set of extensions, and a fuzz target over any bytes, or
-Markdown mutated, holds every span, nesting, order, the work bound, and the expansion limit refusing exactly when a
-recount of the stream passes it. Each property was checked against a planted fault. `bay bench` times parsing and
-HTML over the CommonMark spec, the spec repeated to 16 MiB, any corpus given, and the pathological shapes at three
-sizes.
+cmark's and cmark-gfm's pathological inputs, 26 of them, and 18 shapes of datapad's own are held to a bound of 48
+steps per input byte, and each of cmark's to the HTML its test expects. Properties over generated Markdown hold the
+block table's and the stream's guarantees under every set of extensions, and a fuzz target over any bytes, or Markdown
+mutated, holds every span, nesting, order, the work bound, and the expansion limit refusing exactly when a recount of
+the stream passes it. Each property was checked against a planted fault. `bay bench` times parsing and HTML over the
+CommonMark spec, the spec repeated to 16 MiB, any corpus given, and the pathological shapes at three sizes.
 
 The design is [docs/design.md](docs/design.md).
 

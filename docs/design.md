@@ -12,10 +12,11 @@ whenever an owner, invariant or decision changes.
 In: CommonMark 0.31.2 whole; GFM's tables, task list items, strikethrough,
 extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
-leading `---` or `+++` block given as the first block, its lines as text; datapad
-reads neither the YAML nor the TOML); the HTML writer, CommonMark's reference HTML byte for byte, safe
-by default (raw HTML omitted, `javascript:`, `vbscript:`, `file:` and non-image
-`data:` destinations blanked), `unsafe` to pass raw HTML through.
+leading `---` or `+++` block given as the first block, its lines as text;
+datapad reads neither the YAML nor the TOML); the HTML writer, CommonMark's
+reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
+`vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
+write both as they are.
 
 Out, by decision:
 
@@ -159,9 +160,10 @@ owns the whole operation, so its diagnostics get either.
   a bare URL, a destination, a title, raw HTML, a code span and a label each hold
   the pipe. The leaf's joined text leaves those backslashes out; spans still cover
   them, a destination's and a title's are as written, and the writers take them out.
-- An autolink's URL and text have their character references read, as CommonMark asks of everything but
-  code (§2.5) and cmark does; commonmark.js leaves them as written, and no example of the spec has one. Its
-  backslashes are its own (§6.5). A bare URL is as written, as cmark-gfm has it.
+- An autolink's URL and text have their character references read, as CommonMark
+  asks of everything but code (§2.5) and cmark does; commonmark.js leaves them as
+  written, and no example of the spec has one. Its backslashes are its own (§6.5).
+  A bare URL is as written, as cmark-gfm has it.
 - A bare URL (`www.`, `http://`) is no link while a bracket still open can make a
   link or an image, as cmark-gfm reads it: `[see http://a.b](x)` is a link to `x`.
   So one after a `[` never closed is text.
