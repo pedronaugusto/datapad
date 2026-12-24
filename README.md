@@ -78,9 +78,10 @@ references. Its title and label are `Events.title` and `Events.label`, read whil
 the link; a title over lines in a container has the container's markers in its span, and `Events.writeTitle` writes what
 it means. A link kept past its leaf is refused, never read against another's spans.
 
-`Events.init` allocates once, the memory `Events.memory` gives; `Events.initBuffer` takes the caller's. `next` never
-allocates, and returns after every event, so a caller on an `std.Io` cancels between events. `Document.lineOf` gives
-an offset's line and column.
+`Events.init` allocates once, the memory `Events.memory` gives: some KiB, the longest paragraph's length, and more for
+its Markdown, up to 128 bytes for each byte of a text of brackets or stars alone. `Events.initBuffer` takes the
+caller's. `next` never allocates, and returns after every event, so a caller on an `std.Io` cancels between events.
+`Document.lineOf` gives an offset's line and column.
 
 ## Syntax
 

@@ -11,6 +11,7 @@ const Span = @import("../Span.zig");
 const Limits = @import("../Limits.zig");
 const Extensions = @import("../Extensions.zig").Extensions;
 const chars = @import("../scan/chars.zig");
+const Marks = @import("../scan/Marks.zig");
 const Block = @import("Block.zig");
 const leaves = @import("leaves.zig");
 const references = @import("references.zig");
@@ -36,8 +37,9 @@ pub const Tables = struct {
     /// The definitions links resolve to, ordered by key: the first of each
     /// label.
     labels: []u32,
-    /// The most bytes the inline pass reads at once (`Pass.measure`).
-    largest_leaf: u32,
+    /// The most of each mark, and of bytes, the inline pass reads at once
+    /// (`Pass.measure`).
+    marks: Marks,
     /// The steps the pass took: bytes read and blocks continued, opened and
     /// closed. Linear in the text, which the work-bound tests hold it to.
     work: u64,
@@ -165,7 +167,7 @@ const Pass = struct {
     scratch: std.ArrayList(u8) = .empty,
     /// The lines of the paragraph whose definitions are being read.
     paragraph: []const Block.Line = &.{},
-    largest_leaf: u32 = 0,
+    marks: Marks = .{},
     /// The empty cells the tables' rows so far were given, against the limit.
     filled: aegis.units.Count(Limits.Cell, u32) = .fromRaw(0),
     work: u64 = 0,
@@ -246,7 +248,7 @@ const Pass = struct {
         const refs = try p.references.toOwnedSlice(gpa);
         errdefer gpa.free(refs);
         const keys = try p.keys.toOwnedSlice(gpa);
-        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = labels, .largest_leaf = p.largest_leaf, .work = p.work };
+        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = labels, .marks = p.marks, .work = p.work };
     }
 
     fn keyOf(p: *const Pass, i: u32) []const u8 {
@@ -818,23 +820,24 @@ const Pass = struct {
         p.stack.items[0].last_child_end = p.line_number - 1;
     }
 
-    /// The bytes of `b` the inline pass reads at once, a line feed counted
-    /// after each line: a paragraph's or a heading's lines together, a
-    /// table's cells a row at most. No other block has inlines.
+    /// Counts what of `b` the inline pass reads at once: a paragraph's or a
+    /// heading's lines together, a table's cells a row at most. No other
+    /// block has inlines.
     fn measure(p: *Pass, b: Block) void {
-        if (b.line_count == 0) return;
         const lines = p.lines.items[b.first_line..][0..b.line_count];
-        var size: u32 = 0;
+        var marks: Marks = .{};
         switch (b.kind) {
-            .paragraph, .heading => for (lines) |l| {
-                size += l.end - l.start + l.spaces + 1;
-            },
+            .paragraph, .heading => for (lines) |l| marks.add(l.of(p.text)),
             .table => for (lines) |l| {
-                size = @max(size, l.end - l.start + 1);
+                var row: Marks = .{};
+                row.add(l.of(p.text));
+                p.work += row.bytes;
+                marks.widen(row);
             },
             else => return,
         }
-        p.largest_leaf = @max(p.largest_leaf, size);
+        if (b.kind != .table) p.work += marks.bytes;
+        p.marks.widen(marks);
     }
 
     /// A paragraph's definitions taken; a paragraph of nothing else is no

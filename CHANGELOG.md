@@ -18,6 +18,8 @@ follow [Semantic Versioning](https://semver.org/).
   `cells`. A `switch` over either names the new one; raise the limit to parse a wider table of short rows.
 - `datapad.Options`, a second options type beside `Document.Options` that no function takes, is gone;
   `datapad.Extensions` stays.
+- `Events.scratch`, the iterator's own memory, is `Events.inlines`, and `Document.tables.largest_leaf` is
+  `Document.tables.marks.bytes`. `Events.memory` and `Document.Stats.largest_leaf` stay.
 
 ### Added
 
@@ -41,6 +43,9 @@ follow [Semantic Versioning](https://semver.org/).
 - A table's span starts at its header row where link reference definitions stood right before it.
 - An autolink's character references are read, in its destination and in its text, where they are `reference` events:
   `<https://a.b/?c&amp;d>` links to `https://a.b/?c&d`.
+- `Events.memory` follows the Markdown in the longest paragraph and not its length alone: a long line of text takes a
+  byte for each of its own, where it took about 207, over 3 GB for a text of `Limits.input`'s 16 MiB. A text of nothing
+  but brackets or stars takes at most 128 for each.
 - A link's, an image's or a definition's title over lines is written as its lines, a line feed between two, without the
   `>` of a block quote, the indentation of a list item or the spaces that start a line.
 - A bare URL in a link's, an image's or a labelled wikilink's text is that text: `[see http://a.b](x)` is a link to `x`,

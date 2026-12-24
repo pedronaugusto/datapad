@@ -37,7 +37,7 @@ stay in their layer or go down.
 | Layer | Files and what they hold |
 |---|---|
 | Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Extensions.zig` (`Extensions`). |
-| Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated). |
+| Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated), `scan/Marks.zig` (a leaf's bytes that inline constructs start or end at, counted). |
 | Blocks | `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
 | Document | `Document.zig`: the text it borrows and the block pass's tables. |
 | Event vocabulary | `event.zig`: `Event`, `Node`, `Link`, checked at 32 bytes at compile time. |
@@ -69,10 +69,13 @@ Emphasis is matched by the spec's delimiter algorithm and links by its bracket
 stack. Then the items are given out as events.
 
 Nothing recurses. `Events` allocates once, sized by the block pass from the
-longest run of inlines (a paragraph, a heading or a table's row), the deepest
-container and the widest table, or takes the caller's buffer; `next` and the
-writer allocate nothing. `html.render` is both passes and the writer in one
-call, and frees what they allocated before it returns.
+longest run of inlines (a paragraph, a heading or a table's row), the most marks
+in one, the deepest container and the widest table, or takes the caller's buffer;
+`next` and the writer allocate nothing. The marks are the bytes a construct starts
+or ends at: text costs a byte for a byte, and a mark what it can make, so a
+16 MiB line of letters takes 16 MiB and not what as many brackets would.
+`html.render` is both passes and the writer in one call, and frees what they
+allocated before it returns.
 
 ## Positions
 

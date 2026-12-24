@@ -14,8 +14,8 @@ pub const none = std.math.maxInt(u32);
 /// A maximal run of backticks.
 pub const Run = struct { start: u32, end: u32 };
 
-/// The runs of one leaf and their chains, in memory the caller sized by
-/// `bounds`.
+/// The runs of one leaf and their chains, in memory the caller sized: no
+/// more runs than the leaf has backticks, and none longer.
 pub const Table = struct {
     runs: []Run,
     /// The next run of the same length, `none` for the last.
@@ -23,14 +23,9 @@ pub const Table = struct {
     /// The first run of each length not yet passed, `none` for none.
     heads: []u32,
 
-    /// How many runs and lengths a text of `len` bytes can hold.
-    pub fn bounds(len: usize) struct { runs: usize, lengths: usize } {
-        // Two runs have a byte between them.
-        return .{ .runs = len / 2 + 1, .lengths = len + 1 };
-    }
-
-    /// Lists the runs of `s` into memory `bounds(s.len)` sized. Returns
-    /// the table over what it filled.
+    /// Lists the runs of `s` into memory of a run and a `next` for each and
+    /// a head for each length up to the longest, zero included. Returns the
+    /// table over what it filled.
     pub fn build(s: []const u8, runs: []Run, next: []u32, heads: []u32) Table {
         var count: usize = 0;
         var longest: usize = 0;

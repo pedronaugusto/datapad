@@ -3,6 +3,7 @@
 //! links read.
 const dump = @import("../testing/events.zig");
 const html = @import("../html.zig");
+const Extensions = @import("../Extensions.zig").Extensions;
 
 const expect = dump.expect;
 
@@ -369,11 +370,17 @@ test "a document keeps nothing of its options' pointers" {
     try std.testing.expectEqual(reused, memory);
 }
 
-/// `text`'s events, counted, in memory exactly `Events.memory` bytes.
+/// Every construct there is: the most a leaf can hold.
+const every: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true };
+
+/// `text`'s events, counted, in memory exactly `Events.memory` bytes, which
+/// is held to what it says at most.
 fn countEvents(text: []const u8) !usize {
-    var document = try Document.parse(std.testing.allocator, text, .{});
+    var document = try Document.parse(std.testing.allocator, text, .{ .extensions = every });
     defer document.deinit();
-    const buffer = try std.testing.allocator.alloc(u8, Events.memory(&document));
+    const memory = Events.memory(&document);
+    try std.testing.expect(memory <= 128 * text.len + (8 << 10));
+    const buffer = try std.testing.allocator.alloc(u8, memory);
     defer std.testing.allocator.free(buffer);
     var events = Events.initBuffer(&document, buffer);
     var n: usize = 0;
@@ -418,14 +425,38 @@ fn repeat(buffer: []u8, piece: []const u8) []const u8 {
     return buffer[0..len];
 }
 
+test "a leaf's memory follows its marks: a long one of text alone takes little more than its length" {
+    const gpa = std.testing.allocator;
+    const length = 1 << 20;
+    const text = try gpa.alloc(u8, length);
+    defer gpa.free(text);
+    @memset(text, 'a');
+    var plain = try Document.parse(gpa, text, .{ .extensions = every });
+    defer plain.deinit();
+    try std.testing.expect(Events.memory(&plain) <= length + (8 << 10));
+    // Prose, a line of it at a time.
+    const line = "The *quick* brown fox, [seen](http://a.b/c) at 10:30, jumps over `the` lazy dog & rests a while.\n";
+    var prose = try Document.parse(gpa, repeat(text, line), .{ .extensions = every });
+    defer prose.deinit();
+    try std.testing.expect(Events.memory(&prose) <= 12 * length);
+}
+
 test "the shapes that fill a leaf's memory, and those that make inline parsers quadratic, fit and finish" {
     const buffer = try std.testing.allocator.alloc(u8, 60_000);
     defer std.testing.allocator.free(buffer);
     // Each read once, in the memory sized for the leaf: emphasis on every
     // other byte, a link per four bytes, a bracket per byte, and the
     // openers that find no closer (backticks, comments, quotes, brackets).
-    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "a_ ", "&#", "\\", "<a@" };
+    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "a_ ", "&#", "\\", "<a@", "a@b.c ", "*@", "]@[@", "a@", "www.a.b ", "(http://a.b", "ab://", "<ab:>", "<ab:&lt;>", "[[a]]", "[[a|b]]", "[[a|", "~a~", "a\n", "a\\\n" };
     for (shapes) |shape| _ = try countEvents(repeat(buffer, shape));
+    // The same in a table's cell, each `|` escaped.
+    for ([_][]const u8{ "\\|", "*\\|", "<ab:\\|>", "http://a.b\\| ", "[[a\\|b]]", "a@b.c\\|" }) |shape| {
+        const row = repeat(buffer[2..50_000], shape);
+        buffer[0..2].* = "| ".*;
+        const tail = "\n|---|\n";
+        @memcpy(buffer[2 + row.len ..][0..tail.len], tail);
+        _ = try countEvents(buffer[0 .. 2 + row.len + tail.len]);
+    }
     // Nested brackets and emphasis.
     var len: usize = 0;
     while (len < 20_000) : (len += 1) buffer[len] = '[';

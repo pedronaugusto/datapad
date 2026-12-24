@@ -5,7 +5,7 @@
 //!
 //! It runs in memory sized once from the document (`memory`): the stack of
 //! containers open, a table's alignments, and one leaf's inline pass sized
-//! for the longest paragraph, heading or table row.
+//! for the longest paragraph, heading or table row and the most marks in one.
 //! `next` never allocates, and returns after every event, so a caller on
 //! an `Io` cancels between events.
 const Events = @This();
@@ -50,7 +50,8 @@ column: u32 = 0,
 cells: leaves.Cells = undefined,
 cell: Node = .{ .table_cell = .none },
 cell_span: Span = .init(0, 0),
-scratch: []align(Leaf.Memory.alignment) u8,
+/// The memory each leaf is read in, one at a time.
+inlines: Leaf.Memory,
 leaf: Leaf = .empty,
 expansion: Leaf.Expansion,
 /// Where the expansion limit was met, once it was.
@@ -81,11 +82,14 @@ fn counts(document: *const Document) Open.Counts {
 }
 
 /// The bytes `initBuffer` needs for `document`: the container stack, the
-/// widest table's alignments and a leaf's inline pass, sized by the most
-/// bytes it reads at once, which the block pass measured. `maxInt(usize)`
-/// when they pass the address space.
+/// widest table's alignments and a leaf's inline pass. That is some KiB, a
+/// byte for each of the longest paragraph's, heading's or table row's, and
+/// what the marks of the one with the most of each can make (`*`, `[`, a
+/// backtick and the like, counted by the block pass): near the text's length
+/// for prose, and past the few KiB never over 128 bytes for each byte of the
+/// text. `maxInt(usize)` when they pass the address space.
 pub fn memory(document: *const Document) usize {
-    const plan = Leaf.Memory.plan(Leaf.counts(document.stats().largest_leaf));
+    const plan = Leaf.Memory.plan(Leaf.counts(document.tables.marks));
     const leaf = plan.size() catch return std.math.maxInt(usize);
     const open = Open.plan(counts(document)).size() catch return std.math.maxInt(usize);
     // Room to align each part where the buffer does not.
@@ -110,14 +114,14 @@ pub fn initBuffer(document: *const Document, buffer: []u8) Events {
     const plan = Open.plan(counts(document));
     const open_bytes = (plan.size() catch aegis.assert.never("memory(document) measured what is open")).raw();
     const open = (plan.fit(words) catch aegis.assert.never("memory(document) holds what is open")).parts();
-    const scratch = std.mem.alignInSlice(words[open_bytes..], Leaf.Memory.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
+    const rest = std.mem.alignInSlice(words[open_bytes..], Leaf.Memory.alignment) orelse aegis.assert.never("memory(document) leaves room to align");
     return .{
         .document = document,
         .gpa = null,
         .buffer = buffer,
         .stack = open.stack,
         .alignments = open.alignments,
-        .scratch = scratch,
+        .inlines = Leaf.Memory.plan(Leaf.counts(document.tables.marks)).fit(rest) catch aegis.assert.never("memory(document) holds the leaves"),
         .expansion = .{ .limit = document.limits.expansion.raw() },
     };
 }
@@ -268,8 +272,7 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
             e.cell = .{ .table_cell = e.alignments[e.column] };
             if (e.cells.next()) |c| {
                 const line: [1]Block.Line = .{.{ .start = l.start + @as(u32, @intCast(c.start)), .end = l.start + @as(u32, @intCast(c.end)) }};
-                const block = Leaf.Memory.plan(Leaf.counts(c.end - c.start + 1)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
-                e.leaf = Leaf.read(block, e.document, &line, &e.expansion, .cell, &e.inline_work);
+                e.leaf = Leaf.read(e.inlines, e.document, &line, &e.expansion, .cell, &e.inline_work);
                 e.cell_span = .init(line[0].start, line[0].end);
             } else {
                 // A cell the row lacks: empty, at the row's end. `Limits.cells` bounds them.
@@ -362,12 +365,9 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                 .paragraph, .heading => {
                     e.current = at;
                     const lines = e.document.lines(b);
-                    var bytes: usize = 0;
-                    for (lines) |l| bytes += l.end - l.start + 1;
-                    const block = Leaf.Memory.plan(Leaf.counts(bytes)).fit(e.scratch) catch aegis.assert.never("the scratch is sized for the largest leaf");
                     // A paragraph that is a list item's first block, where GFM reads a task marker.
                     const item_start = b.kind == .paragraph and at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
-                    e.leaf = Leaf.read(block, e.document, lines, &e.expansion, if (item_start) .item_start else .other, &e.inline_work);
+                    e.leaf = Leaf.read(e.inlines, e.document, lines, &e.expansion, if (item_start) .item_start else .other, &e.inline_work);
                     e.state = .inlines;
                 },
                 .table => {

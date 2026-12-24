@@ -26,11 +26,14 @@ pub const Bracket = struct {
     bracket_after: bool = false,
     /// A wikilink's `[[target|`: it closes at the `]]` found when it was
     /// read, and at no other `]`.
-    wiki: ?Wiki = null,
+    wiki: ?Closing = null,
     /// In a table's cell, the item of the wikilink's `\|`: text of its own
     /// until the link takes it.
     bar: u32 = none,
 };
+
+/// A labelled wikilink's target, and where its `]]` is.
+pub const Closing = struct { start: u32, end: u32, close: u32 };
 
 /// The brackets still open, last on top.
 pub const Stack = struct {

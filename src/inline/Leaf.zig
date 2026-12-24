@@ -3,9 +3,9 @@
 //! items, emphasis matched at each link's end and at the leaf's end, then
 //! given out as events with spans in the document's text.
 //!
-//! Everything the leaf needs lies in one block sized by its length
-//! (`counts`), which `Events` sizes once for the largest leaf: reading a
-//! leaf allocates nothing.
+//! Everything the leaf needs lies in one block sized by its length and its
+//! marks (`counts`), which `Events` sizes once for every leaf: reading one
+//! allocates nothing.
 const Leaf = @This();
 const std = @import("std");
 const aegis = @import("aegis");
@@ -14,6 +14,7 @@ const Block = @import("../block/Block.zig");
 const Document = @import("../Document.zig");
 const event = @import("../event.zig");
 const chars = @import("../scan/chars.zig");
+const Marks = @import("../scan/Marks.zig");
 const items = @import("items.zig");
 const delimiters = @import("delimiters.zig");
 const links = @import("links.zig");
@@ -65,25 +66,36 @@ pub const Memory = aegis.parts.Block(struct {
     folded: []u8,
 });
 
-/// What a leaf of `bytes` (its lines, a line feed counted after each)
-/// needs. Each count bounds what one byte can make: an item per byte read,
-/// one per delimiter character a match takes, and four per e-mail address
-/// (of three bytes at least, `a@b.c` five); a link per three bytes (`[a]`),
-/// a backtick run per two.
-pub fn counts(bytes: usize) Memory.Counts {
-    const runs = code.Table.bounds(bytes);
+/// What a leaf of `marks` needs, or of fewer of each. Text alone takes a byte
+/// for each of its own; a mark, what it can make:
+///
+/// - An item and the text before it for each mark read, or an item for each
+///   byte where that is fewer; two of no bytes around each bare URL. Then two
+///   items for each match of two delimiters or more, and four for each bare
+///   address.
+/// - A link for each pair of brackets, pair of angle brackets, bare URL and
+///   bare address, and a title or a label for a pair of brackets alone.
+pub fn counts(marks: Marks) Memory.Counts {
+    const bytes: usize = marks.bytes;
+    const pieces = @as(usize, marks.lines) +| marks.pipes;
+    const met = pieces +| marks.delimiters +| marks.backticks +| marks.opening +| marks.closing +|
+        marks.less +| marks.greater +| marks.escapes +| 2 *| @as(usize, marks.urls);
+    const listed = @min(2 *| met, bytes +| 2 *| @as(usize, marks.urls));
+    const pairs: usize = @min(marks.opening, marks.closing);
+    const angles: usize = @min(marks.less, marks.greater);
     return .{
         .joined = bytes,
-        .line_joined = bytes + 1,
-        .line_source = bytes + 1,
-        .items = 3 * bytes + 8,
-        .delimiters = bytes + 1,
-        .brackets = bytes + 1,
-        .records = bytes / 3 + 2,
-        .parts = bytes / 3 + 2,
-        .runs = runs.runs,
-        .run_next = runs.runs,
-        .run_heads = runs.lengths,
+        .line_joined = pieces,
+        .line_source = pieces,
+        // One more: the text after the last mark.
+        .items = listed +| marks.delimiters +| 4 *| @as(usize, marks.addresses) +| 1,
+        .delimiters = marks.delimiters,
+        .brackets = marks.opening,
+        .records = pairs +| angles +| marks.urls +| marks.addresses,
+        .parts = pairs,
+        .runs = marks.backticks,
+        .run_next = marks.backticks,
+        .run_heads = @as(usize, marks.backticks) +| 1,
         .collapsed = links.Scratch.collapsed_len,
         .folded = links.Scratch.folded_len,
     };
@@ -134,7 +146,7 @@ pub const Place = enum {
 };
 
 /// Reads the leaf at `place` whose content lines are `lines` into `memory`,
-/// laid out by `counts` of at least its bytes.
+/// laid out by `counts` of at least its marks.
 pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line, expansion: *Expansion, place: Place, work: *u64) Leaf {
     const m = memory.parts();
     const text = document.text();
@@ -611,7 +623,7 @@ const Parser = struct {
                 bar.kind = .text;
                 bar.start = bar.end;
             }
-            const target = p.leaf.spanOf(w.target.start, w.target.end);
+            const target = p.leaf.spanOf(w.start, w.end);
             return p.link(opener, at, at + 2, .wiki, target, null, null, 0);
         }
         const after = at + 1;
@@ -661,7 +673,7 @@ const Parser = struct {
             const cell = p.place == .cell;
             const at = p.add(start, if (cell) label - 1 else label, .bracket, 0, 0);
             const bar = if (cell) p.add(label - 1, label, .escape, 0, 0) else none;
-            p.brackets.push(.{ .item = at, .delimiters = p.delimiters.top, .image = image, .wiki = w, .bar = bar });
+            p.brackets.push(.{ .item = at, .delimiters = p.delimiters.top, .image = image, .wiki = .{ .start = @intCast(w.target.start), .end = @intCast(w.target.end), .close = @intCast(w.close) }, .bar = bar });
             return true;
         }
         const leaf = p.leaf;

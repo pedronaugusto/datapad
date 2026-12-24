@@ -148,7 +148,7 @@ pub fn frontMatter(document: *const Document) ?FrontMatter {
 pub const Stats = struct {
     /// The most bytes the inline pass reads at once, a line feed counted
     /// after each line: a paragraph's or a heading's lines, or a table's
-    /// row. What its scratch is sized by; a code or HTML block adds nothing.
+    /// row. A code or HTML block adds nothing.
     largest_leaf: u32,
     /// The steps the pass took, bytes read and blocks continued, opened and
     /// closed: linear in the text.
@@ -156,7 +156,7 @@ pub const Stats = struct {
 };
 
 pub fn stats(document: *const Document) Stats {
-    return .{ .largest_leaf = document.tables.largest_leaf, .work = document.tables.work };
+    return .{ .largest_leaf = document.tables.marks.bytes, .work = document.tables.work };
 }
 
 test {
