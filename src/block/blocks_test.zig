@@ -6,6 +6,7 @@ const std = @import("std");
 const Document = @import("../Document.zig");
 const Limits = @import("../Limits.zig");
 const dump = @import("../testing/dump.zig");
+const shakedown = @import("shakedown");
 
 const testing = std.testing;
 const expect = dump.expect;
@@ -483,7 +484,8 @@ fn parseOnce(gpa: std.mem.Allocator, text: []const u8) !void {
 test "parse frees everything at every failing allocation" {
     // Every table filled, the label table too, one label given twice.
     const text = "[a]: /a 't'\n[A]: /second\n[b]:\n/b\n\n# h\n\n> - x\n>\n>   y\n\n```zig\ncode\n```\n";
-    try testing.checkAllAllocationFailures(testing.allocator, parseOnce, .{text});
+    var backing: shakedown.alloc.NoResize = .init(testing.allocator); // a growth in place would move the count
+    try testing.checkAllAllocationFailures(backing.allocator(), parseOnce, .{text});
 }
 
 /// The work the pass took on `text`, held to a constant per byte.

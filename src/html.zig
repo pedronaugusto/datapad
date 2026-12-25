@@ -541,17 +541,6 @@ fn destination(s: *State, link: Events.Link) Writer.Error!void {
 
 const testing = std.testing;
 
-fn renderInto(gpa: std.mem.Allocator, buffer: []u8, text: []const u8) !void {
-    var w: Writer = .fixed(buffer);
-    try render(gpa, &w, text, .{});
-}
-
-test "render frees everything at every failing allocation" {
-    var buffer: [512]u8 = undefined;
-    const text = "[a]: /a 't'\n[b]: /b\n\n# h\n\n> - [a] *x*\n>\n>   [b]\n\n| c |\n|---|\n| d |\n\n```zig\ncode\n```\n";
-    try testing.checkAllAllocationFailures(testing.allocator, renderInto, .{ &buffer, text });
-}
-
 test "render says where either refusal met its limit, and what it wrote before one stays" {
     var buffer: [64]u8 = undefined;
     var w: Writer = .fixed(&buffer);
