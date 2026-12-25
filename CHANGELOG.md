@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Breaking
 
 - `Document.parse` takes `[]const u8`: `Document.parse(gpa, text, options)` where it was
@@ -36,6 +38,10 @@ follow [Semantic Versioning](https://semver.org/).
   keep their own.
 - `Events.writeTitle`: a link's title as CommonMark reads it, its lines without their containers' markers and its escapes
   and references resolved, with nothing escaped for HTML. `Events.title` is its span as written.
+
+### Changed
+
+- Pins aegis 0.6.0 and xenoglyph 0.7.0.
 
 ### Fixed
 
