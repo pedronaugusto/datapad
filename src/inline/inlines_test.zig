@@ -534,9 +534,9 @@ test "in a table's cell `\\|` is a pipe before anything is read, whatever holds 
     };
     for (cases) |case| {
         const gpa = std.testing.allocator;
-        const text = try std.fmt.allocPrint(gpa, "| {s} |\n|---|\n\n[a|b]: /u\n", .{case[0]});
+        const text = try gpa.print("| {s} |\n|---|\n\n[a|b]: /u\n", .{case[0]});
         defer gpa.free(text);
-        const want = try std.fmt.allocPrint(gpa, "<table>\n<thead>\n<tr>\n<th>{s}</th>\n</tr>\n</thead>\n</table>\n", .{case[1]});
+        const want = try gpa.print("<table>\n<thead>\n<tr>\n<th>{s}</th>\n</tr>\n</thead>\n</table>\n", .{case[1]});
         defer gpa.free(want);
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
