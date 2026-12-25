@@ -59,10 +59,11 @@ pub fn dev(b: *std.Build, tools: type) void {
 
     // The entity table's generator, on the build host: `entities` writes
     // src/scan/entities.zig from WHATWG's entities.json, and the tests fail
-    // unless writing it again gives the same bytes.
+    // unless writing it again gives the same bytes. Built for the host, but for x86_64
+    // Linux where the lint reads the types, so it is linted on every machine.
     const generator = b.addExecutable(.{
         .name = "generate",
-        .root_module = b.createModule(.{ .root_source_file = p.path("tools/generate.zig"), .target = b.graph.host, .optimize = .safe }),
+        .root_module = b.createModule(.{ .root_source_file = p.path("tools/generate.zig"), .target = tools.preflight.toolTarget(b), .optimize = .safe }),
     });
     const write = b.addRunArtifact(generator);
     write.setCwd(p.path("."));
