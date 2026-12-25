@@ -170,8 +170,6 @@ pub fn destination(w: *Writer, document: *const Document, link: Link, comptime e
 pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit: Emit) Writer.Error!void {
     const text = document.text();
     const lines = document.tables.lines;
-    const start = written.start.raw();
-    const end = written.end.raw();
     const place = placeOf(document, written.start);
     // Content lines lie in the text's order, a definition's too: the title's first is the last
     // that starts at or before it.
@@ -179,15 +177,20 @@ pub fn title(w: *Writer, document: *const Document, written: Span, comptime emit
     var high: usize = lines.len;
     while (high - low > 1) {
         const mid = low + (high - low) / 2;
-        if (lines[mid].start <= start) low = mid else high = mid;
+        if (Span.Offset.fromRaw(lines[mid].start).compare(written.start) != .gt) low = mid else high = mid;
     }
     for (lines[low..], 0..) |l, i| {
+        const line: Span = .init(l.start, l.end);
         if (i != 0) {
-            if (l.start > end) break;
+            if (line.start.compare(written.end) == .gt) break;
             try emit(w, "\n");
         }
         // An escape or a reference never crosses a line.
-        try bytes(w, text[@max(l.start, start)..@min(l.end, end)], place, emit);
+        const part: Span = .{
+            .start = if (line.start.compare(written.start) == .gt) line.start else written.start,
+            .end = if (line.end.compare(written.end) == .lt) line.end else written.end,
+        };
+        try bytes(w, part.of(text), place, emit);
     }
 }
 
