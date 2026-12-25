@@ -12,14 +12,20 @@ follow [Semantic Versioning](https://semver.org/).
   `Document.parse(gpa, .init(text), options)`. The text is borrowed until `deinit`, as before.
 - `Document.diagnostics` is gone; an expansion refusal is `Events.refusal()`, and `Document.Options.diagnostics` is
   filled by `parse` alone.
-- `Limits.Diagnostic` is `Limits.Diagnostics`.
+- `Limits.Diagnostic` is `Limits.Diagnostics`, with the same fields (`Limits.Diagnostic.offset`,
+  `Limits.Diagnostic.limit`).
 - `Limits.cells` bounds the empty cells a document's tables give the rows that lack them, 524,288 by default: past it
   `Document.parse` refuses with `error.TooManyCells`, a new member of `Document.ParseError`, and `Limits.Limit` has
   `cells`. A `switch` over either names the new one; raise the limit to parse a wider table of short rows.
 - `datapad.Options`, a second options type beside `Document.Options` that no function takes, is gone;
-  `datapad.Extensions` stays.
+  `datapad.Extensions` stays, and is the name to use for the type under it (`Options.extensions`, `Options.Extensions`,
+  `Options.Extensions.tables`, `Options.Extensions.task_lists`, `Options.Extensions.strikethrough`,
+  `Options.Extensions.autolinks`, `Options.Extensions.tagfilter`, `Options.Extensions.wikilinks`,
+  `Options.Extensions.front_matter`, `Options.Extensions.commonmark`, `Options.Extensions.gfm`).
 - `Events.scratch`, the iterator's own memory, is `Events.inlines`, and `Document.tables.largest_leaf` is
   `Document.tables.marks.bytes`. `Events.memory` and `Document.Stats.largest_leaf` stay.
+- `Events` has two other fields changed: `Events.failed` is `Events.refusal() != null`, and `Events.aligns`,
+  the cells of an open table's delimiter row, is `Events.alignments`, an `Alignment` for each of its columns.
 
 ### Added
 
