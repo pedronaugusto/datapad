@@ -77,20 +77,6 @@ pub fn dev(b: *std.Build, tools: type) void {
     test_step.dependOn(&compare.step);
     check.dependOn(&generator.step);
     b.getInstallStep().dependOn(&tests.step);
-    // The release tier runs the suite hardened; the nightly tier also runs every property
-    // under Zig's fuzzer (each shakedown property is a fuzz target) and the suite under
-    // ThreadSanitizer.
-    tools.preflight.addCi(b, p, .{
-        .tests = test_step,
-        .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
-        // `bay bench` times them in ReleaseFast, by hand; CI compiles them, and `bay test` runs each row once.
-        .bench = .{
-            .programs = &.{.{ .name = "datapad-bench", .source = "bench/main.zig" }},
-            .imports = tools.preflight.Bench.importsFrom(benchImports),
-            .target = target,
-            .optimize = optimize,
-        },
-    });
     // A project that depends on datapad by path, with aegis and xenoglyph to fetch: the build a
     // consumer gets.
     tools.preflight.addConsumerCheck(b, p, .{ .package = "datapad", .program = p.path("ci/consumer.zig") });
@@ -108,6 +94,20 @@ pub fn dev(b: *std.Build, tools: type) void {
     metadata.addOption([]const u8, "os", "check");
     bench.root_module.addOptions("preflight_bench_options", metadata);
     check.dependOn(&bench.step);
+    // The release tier runs the suite hardened; the nightly tier also runs every property
+    // under Zig's fuzzer (each shakedown property is a fuzz target) and the suite under
+    // ThreadSanitizer.
+    tools.preflight.addCi(b, p, .{
+        .tests = test_step,
+        .hardened = .{ .fuzz_step = "test", .tsan_step = "test" },
+        // `bay bench` times them in ReleaseFast, by hand; CI compiles them, and `bay test` runs each row once.
+        .bench = .{
+            .programs = &.{.{ .name = "datapad-bench", .source = "bench/main.zig" }},
+            .imports = tools.preflight.Bench.importsFrom(benchImports),
+            .target = target,
+            .optimize = optimize,
+        },
+    });
 }
 
 /// datapad again, in the mode a benchmark builds in (an imported module

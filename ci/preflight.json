@@ -1,38 +1,14 @@
 {
   "site": {"description": "CommonMark and GitHub Flavored Markdown pull parser for Zig, with exact byte spans and a safe HTML writer", "category": "text", "license": "MIT AND CC-BY-4.0"},
   "policy": "family",
-  "sources": [
-    "src"
-  ],
-  "test_roots": [
-    "src/tests.zig"
-  ],
-  "test_support": [
-    "src/testing/**",
-    "src/**/*_test.zig"
-  ],
   "test_dependencies": [
     "shakedown"
-  ],
-  "extra_checks": [
-    [
-      "zig",
-      "build",
-      "check-consumer"
-    ]
   ],
   "shipped": {
     "LICENSES": "the licences of what the package carries from others: WHATWG's table src/scan/entities.zig is generated from (CC BY 4.0 asks that it travel with the code made from it), and cmark's, whose pathological tests src/pathological_test.zig is written from (BSD 2-Clause)",
     "docs": "The design linked by the packaged README for consumers of the library"
   },
-  "function_exceptions": {},
   "layout_exceptions": {},
-  "glint_paths": [
-    "src",
-    "bench",
-    "examples",
-    "build.zig"
-  ],
   "docs": {
     "zig build docs -- usage": {
       "source": "examples/usage.zig",
