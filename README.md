@@ -125,8 +125,8 @@ a soft break as a line ending, a space or `<br />`. Front matter is left out.
 
 ## Scope
 
-Out: footnotes, definition lists, math, heading attributes, smart punctuation and alerts (in neither spec; each can
-be a flag when asked for), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
+Out: footnotes, definition lists, math, heading attributes, smart punctuation and alerts (in neither
+spec), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
 heading slugs, and reading files.
 
 ## Testing

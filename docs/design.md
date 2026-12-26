@@ -21,8 +21,8 @@ write both as they are.
 Out, by decision:
 
 - Footnotes, definition lists, math, superscript, heading attributes, smart
-  punctuation, alerts: in neither spec. Each is a flag when a consumer asks; the
-  block and inline layers take a construct without reshaping.
+  punctuation, alerts: in neither spec. The block and inline layers take a
+  construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
   events with a stack, as every renderer does anyway.
 - Other writers (round trip, man, LaTeX, a terminal), syntax highlighting of code
