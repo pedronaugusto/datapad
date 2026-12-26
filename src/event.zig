@@ -42,6 +42,8 @@ pub const Link = struct {
     pub const none = std.math.maxInt(u32);
 };
 
+/// What an event enters or exits: a block, or an inline that holds others. Its
+/// payload is what the source says of it beyond its text.
 pub const Node = union(enum) {
     paragraph,
     block_quote,
