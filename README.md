@@ -57,6 +57,21 @@ defer out.deinit();
 // Safe by default: raw HTML left out, a destination that runs script emptied.
 try datapad.html.render(gpa, &out.writer, text, .{});
 std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> <!-- raw HTML omitted -->world<!-- raw HTML omitted -->, <a href=\"\">click</a></p>\n"));
+
+// An event at a time, to change what is written: here each link is marked, a script's still emptied.
+out.clearRetainingCapacity();
+var document = try datapad.Document.parse(gpa, text, .{});
+defer document.deinit();
+var events = try datapad.Events.init(gpa, &document);
+defer events.deinit();
+var page: datapad.html.Page = .init(&out.writer, &events, .{});
+while (try events.next()) |event| {
+    if (event.kind == .enter and event.kind.enter == .link) {
+        try page.enter(event, .{ .attributes = &.{.{ .name = "rel", .value = "nofollow" }} });
+    } else if (event.kind != .html) try page.event(event);
+}
+try page.finish();
+std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> world, <a href=\"\" rel=\"nofollow\">click</a></p>\n"));
 ```
 <!-- END GENERATED -->
 
@@ -117,7 +132,12 @@ input byte on the inputs that make Markdown parsers slow.
 an error stays written. Its `parse` options' diagnostics get an expansion refusal too. `html.write` writes the events
 of a document already parsed.
 
-Both give CommonMark's reference HTML byte for byte. They are safe by default: raw HTML is written as `<!-- raw HTML
+`html.Page` is the writer under both, given an event at a time by the caller's loop, so what stands in the loop changes
+the page. An event not given is not written, and one changed is written changed. `Page.enter` writes a node's opening tag
+with another destination or title, an id, or attributes; `Page.text` writes text of the caller's, escaped, and
+`Page.html` HTML of its own, as it is: a code block's lines highlighted, a link rewritten or marked `nofollow`.
+
+`html.render` and `html.write` give CommonMark's reference HTML byte for byte. All are safe by default: raw HTML is written as `<!-- raw HTML
 omitted -->`, and a destination that runs script (`javascript:`, `vbscript:`, `file:`, and `data:` other than a PNG,
 GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `html.Options.unsafe` writes both as
 they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD, in a URL percent-encoded. `html.Options.soft_break` writes

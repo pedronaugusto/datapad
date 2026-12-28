@@ -3,6 +3,10 @@
 //! was left out, and a link or image whose destination runs script
 //! (`javascript:`, `vbscript:`, `file:`, or `data:` other than an image
 //! type) gets an empty one. `unsafe` writes both as they are.
+//!
+//! `render` is a text to its HTML, `write` a document's events to theirs, and
+//! `Page` an event at a time, so that a caller changes what is written on the
+//! way.
 const std = @import("std");
 const aegis = @import("aegis");
 const Document = @import("Document.zig");
@@ -32,91 +36,6 @@ pub const RenderOptions = struct {
 
 pub const RenderError = Document.ParseError || Error;
 
-/// How deep the writer tracks containers: the deepest nesting a
-/// document's limits allow.
-const most_depth = 1024;
-
-const Container = enum(u8) { quote, list, tight_list, item };
-
-const State = struct {
-    w: *Writer,
-    document: *const Document,
-    events: *const Events,
-    options: Options,
-    /// Whether anything was written, and whether it ended a line.
-    started: bool = false,
-    at_line_start: bool = true,
-    containers: [most_depth]Container = undefined,
-    depth: usize = 0,
-    /// Inside an image: its alt text is plain, and nested images count.
-    plain: usize = 0,
-    /// A code span or raw HTML whose pieces are being joined: its span.
-    joining: ?Span = null,
-    joining_code: bool = false,
-    in_code_block: bool = false,
-    in_html_block: bool = false,
-    in_front_matter: bool = false,
-    /// In a GFM table: its head, whether its body was opened, a cell.
-    in_head: bool = false,
-    in_body: bool = false,
-    in_cell: bool = false,
-
-    fn put(s: *State, bytes: []const u8) Writer.Error!void {
-        if (bytes.len == 0) return;
-        try s.w.writeAll(bytes);
-        s.started = true;
-        s.at_line_start = bytes[bytes.len - 1] == '\n';
-    }
-
-    /// A line ending unless one was just written.
-    fn cr(s: *State) Writer.Error!void {
-        if (s.started and !s.at_line_start) try s.put("\n");
-    }
-
-    /// Raw HTML as it is, U+0000 and ill-formed UTF-8 as U+FFFD, but with
-    /// GFM's tagfilter the `<` of a disallowed tag written as `&lt;`.
-    fn raw(s: *State, bytes: []const u8) Writer.Error!void {
-        if (bytes.len == 0) return;
-        var run: usize = 0;
-        if (s.document.extensions.tagfilter) for (bytes, 0..) |c, at| {
-            if (c != '<' or !disallowed(bytes[at..])) continue;
-            try s.rawRun(bytes[run..at]);
-            try s.w.writeAll("&lt;");
-            run = at + 1;
-        };
-        try s.rawRun(bytes[run..]);
-        s.started = true;
-        s.at_line_start = bytes[bytes.len - 1] == '\n';
-    }
-
-    fn rawRun(s: *State, bytes: []const u8) Writer.Error!void {
-        if (s.in_cell) try resolve.pipes(s.w, bytes, resolve.plain) else try resolve.plain(s.w, bytes);
-    }
-
-    /// A code span's or raw HTML's bytes as text: in a table's cell, each
-    /// `\|` a pipe.
-    fn piece(s: *State, bytes: []const u8) Writer.Error!void {
-        if (!s.in_cell) return s.text(bytes);
-        try resolve.pipes(s.w, bytes, escape);
-        s.started = true;
-        s.at_line_start = false;
-    }
-
-    fn text(s: *State, bytes: []const u8) Writer.Error!void {
-        try escape(s.w, bytes);
-        if (bytes.len != 0) {
-            s.started = true;
-            s.at_line_start = false;
-        }
-    }
-
-    fn endJoin(s: *State) Writer.Error!void {
-        if (s.joining == null) return;
-        if (s.joining_code and s.plain == 0) try s.put("</code>");
-        s.joining = null;
-    }
-};
-
 /// `text` as HTML: `Document.parse`, `Events.init` and `write` in one call.
 /// Everything it allocates is freed before it returns; what was written
 /// before an error stays written.
@@ -133,258 +52,508 @@ pub fn render(gpa: std.mem.Allocator, w: *Writer, text: []const u8, options: Ren
     };
 }
 
-/// Writes `events` as HTML.
+/// Writes `events` as HTML: each given to a `Page` as it is.
 pub fn write(w: *Writer, events: *Events, options: Options) Error!void {
-    var s: State = .{ .w = w, .document = events.document, .events = events, .options = options };
-    const text = events.document.text();
-    while (try events.next()) |e| {
-        // Front matter is the page's data, not its text: the writer leaves it out.
-        if (s.in_front_matter or (e.kind == .enter and e.kind.enter == .front_matter)) {
-            s.in_front_matter = !(e.kind == .exit and e.kind.exit == .front_matter);
-            continue;
+    var page: Page = .init(w, events, options);
+    while (try events.next()) |e| try page.event(e);
+    try page.finish();
+}
+
+/// An attribute of a tag. Its value is escaped; its name, the caller's own
+/// and never the text's, is letters, digits, `-`, `_` and `:`, checked in
+/// every build.
+pub const Attribute = struct { name: []const u8, value: []const u8 };
+
+/// What the caller says of a node's opening tag, beside what its event does
+/// (`Page.enter`). Every value is escaped as the text's are.
+pub const Tag = struct {
+    /// The tag's `id`, in place of any the page would write.
+    id: ?[]const u8 = null,
+    /// A link's or an image's destination, in place of its own: the URL it
+    /// means. The safe page leaves it out where it runs script, as it does
+    /// one the text wrote.
+    destination: ?[]const u8 = null,
+    /// A link's or an image's title, in place of its own. Empty for none.
+    title: ?[]const u8 = null,
+    /// More attributes, after those the page writes. Of two with one name a
+    /// browser reads the first.
+    attributes: []const Attribute = &.{},
+};
+
+/// How deep the writer tracks containers: the deepest nesting a
+/// document's limits allow.
+const most_depth = 1024;
+
+/// A page being written, an event at a time. The caller's loop stands
+/// between the events and the page, and what it gives the page is what is
+/// written:
+///
+/// - `event` writes an event as `write` does. One left out is not written; one
+///   changed (a heading's level, a list's start) is written as changed, its
+///   enter and its exit alike.
+/// - `enter` writes an enter event with more on its tag, or with another
+///   destination.
+/// - `text` and `html` write what the caller made, in place of events or
+///   between them.
+///
+/// ```zig
+/// var page: datapad.html.Page = .init(w, &events, .{});
+/// while (try events.next()) |e| try page.event(e);
+/// try page.finish();
+/// ```
+///
+/// A node's enter and exit are both given or both left out: the page checks
+/// it, in every build, where its nesting depends on it. What a container left
+/// out held is written as its parent's own. An event is given before `next`
+/// leaves the leaf it is in, since a link's title is read there.
+pub const Page = struct {
+    w: *Writer,
+    /// The stream the events come from: it holds what they do not.
+    events: *const Events,
+    options: Options,
+    /// Whether anything was written, and whether it ended a line.
+    started: bool = false,
+    at_line_start: bool = true,
+    containers: [most_depth]Container = undefined,
+    depth: usize = 0,
+    /// Inside an image: its alt text is plain, and nested images count.
+    plain: usize = 0,
+    /// The outermost image's tag, which its exit ends.
+    image: Tag = .{},
+    /// A code span or raw HTML whose pieces are being joined: its span.
+    joining: ?Span = null,
+    joined: Joined = .html,
+    in_code_block: bool = false,
+    in_html_block: bool = false,
+    in_front_matter: bool = false,
+    /// In a GFM table: its head, whether its body was opened, a cell.
+    in_head: bool = false,
+    in_body: bool = false,
+    in_cell: bool = false,
+
+    /// What is open, as far as what it holds is written by it.
+    pub const Container = enum(u8) { quote, list, tight_list, item };
+
+    /// What the pieces being joined are of.
+    pub const Joined = enum { code, html };
+
+    /// A page of `events`, written to `w`. Nothing is written yet.
+    pub fn init(w: *Writer, events: *const Events, options: Options) Page {
+        return .{ .w = w, .events = events, .options = options };
+    }
+
+    /// Writes `e`.
+    pub fn event(page: *Page, e: Events.Event) Writer.Error!void {
+        return page.give(e, &.{});
+    }
+
+    /// Writes `e`, an enter event, its tag as `tag` says. A node written with
+    /// no tag takes nothing from it: a tight list item's paragraph, an HTML
+    /// block, a node in an image's alternative text. A code block's is its
+    /// `<pre>`. An image's `tag` is kept until its exit is written, so what it
+    /// points at stays as it is until then.
+    pub fn enter(page: *Page, e: Events.Event, tag: Tag) Writer.Error!void {
+        aegis.assert.invariant(e.kind == .enter, "a tag is an enter event's");
+        return page.give(e, &tag);
+    }
+
+    /// Writes `bytes` as text, escaped, where the page is: in a paragraph, a
+    /// code block, an image's alternative text.
+    pub fn text(page: *Page, bytes: []const u8) Writer.Error!void {
+        try page.endJoin();
+        try page.escaped(bytes);
+    }
+
+    /// Writes `bytes` as they are, HTML the caller made or trusts: nothing in
+    /// it is checked, escaped or left out. In an image's alternative text,
+    /// which holds none, it is written as text.
+    pub fn html(page: *Page, bytes: []const u8) Writer.Error!void {
+        try page.endJoin();
+        if (page.plain != 0) return page.escaped(bytes);
+        try page.put(bytes);
+    }
+
+    /// Ends the page, once every event is given. It does not flush `w`.
+    pub fn finish(page: *Page) Writer.Error!void {
+        try page.endJoin();
+    }
+
+    fn put(page: *Page, bytes: []const u8) Writer.Error!void {
+        if (bytes.len == 0) return;
+        try page.w.writeAll(bytes);
+        page.started = true;
+        page.at_line_start = bytes[bytes.len - 1] == '\n';
+    }
+
+    /// A line ending unless one was just written.
+    fn cr(page: *Page) Writer.Error!void {
+        if (page.started and !page.at_line_start) try page.put("\n");
+    }
+
+    /// Raw HTML as it is, U+0000 and ill-formed UTF-8 as U+FFFD, but with
+    /// GFM's tagfilter the `<` of a disallowed tag written as `&lt;`.
+    fn raw(page: *Page, bytes: []const u8) Writer.Error!void {
+        if (bytes.len == 0) return;
+        var run: usize = 0;
+        if (page.events.document.extensions.tagfilter) for (bytes, 0..) |c, at| {
+            if (c != '<' or !disallowed(bytes[at..])) continue;
+            try page.rawRun(bytes[run..at]);
+            try page.w.writeAll("&lt;");
+            run = at + 1;
+        };
+        try page.rawRun(bytes[run..]);
+        page.started = true;
+        page.at_line_start = bytes[bytes.len - 1] == '\n';
+    }
+
+    fn rawRun(page: *Page, bytes: []const u8) Writer.Error!void {
+        if (page.in_cell) try resolve.pipes(page.w, bytes, resolve.plain) else try resolve.plain(page.w, bytes);
+    }
+
+    /// A code span's or raw HTML's bytes as text: in a table's cell, each
+    /// `\|` a pipe.
+    fn piece(page: *Page, bytes: []const u8) Writer.Error!void {
+        if (!page.in_cell) return page.escaped(bytes);
+        try resolve.pipes(page.w, bytes, escape);
+        page.started = true;
+        page.at_line_start = false;
+    }
+
+    fn escaped(page: *Page, bytes: []const u8) Writer.Error!void {
+        try escape(page.w, bytes);
+        if (bytes.len != 0) {
+            page.started = true;
+            page.at_line_start = false;
         }
+    }
+
+    fn endJoin(page: *Page) Writer.Error!void {
+        if (page.joining == null) return;
+        if (page.plain == 0) switch (page.joined) {
+            .code => try page.put("</code>"),
+            .html => {},
+        };
+        page.joining = null;
+    }
+
+    fn push(page: *Page, c: Container) void {
+        aegis.assert.invariant(page.depth < most_depth, "containers nest no deeper than the depth limit allows");
+        page.containers[page.depth] = c;
+        page.depth += 1;
+    }
+
+    fn pop(page: *Page) void {
+        aegis.assert.invariant(page.depth != 0, "a container's exit is given after its enter");
+        page.depth -= 1;
+    }
+
+    /// Whether a paragraph here is in an item of a tight list.
+    fn inTightItem(page: *const Page) bool {
+        return page.depth >= 2 and page.containers[page.depth - 1] == .item and page.containers[page.depth - 2] == .tight_list;
+    }
+
+    fn give(page: *Page, e: Events.Event, tag: *const Tag) Writer.Error!void {
+        // Front matter is the page's data, not its text: the writer leaves it out.
+        if (page.in_front_matter or (e.kind == .enter and e.kind.enter == .front_matter)) {
+            page.in_front_matter = !(e.kind == .exit and e.kind.exit == .front_matter);
+            return;
+        }
+        const source = page.events.document.text();
         const piece_of_joined = switch (e.kind) {
-            .code, .html => s.joining != null and std.meta.eql(s.joining.?, e.span),
+            .code, .html => page.joining != null and std.meta.eql(page.joining.?, e.span),
             else => false,
         };
-        if (!piece_of_joined) try s.endJoin();
+        if (!piece_of_joined) try page.endJoin();
         switch (e.kind) {
-            .enter => |n| try enter(&s, e, n),
-            .exit => |n| try exit(&s, n),
+            .enter => |n| try page.open(n, tag),
+            .exit => |n| try page.close(n),
             .text => {
-                try s.text(e.span.of(text));
-                if (s.in_code_block) try s.put("\n");
+                try page.escaped(e.span.of(source));
+                if (page.in_code_block) try page.put("\n");
             },
             .spaces => |n| {
-                if (s.in_html_block and !s.options.unsafe) continue;
-                try s.w.splatByteAll(' ', n);
-                s.started = true;
-                s.at_line_start = false;
+                if (page.in_html_block and !page.options.unsafe) return;
+                try page.w.splatByteAll(' ', n);
+                page.started = true;
+                page.at_line_start = false;
             },
-            .escape => try s.text(e.span.of(text)[1..2]),
+            .escape => try page.escaped(e.span.of(source)[1..2]),
             .reference => |r| {
                 var buffer: [8]u8 = undefined;
                 var len = std.unicode.utf8Encode(r.first, &buffer) catch aegis.assert.never("a reference's code point is a scalar value");
                 if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
-                try s.text(buffer[0..len]);
+                try page.escaped(buffer[0..len]);
             },
-            .code => |piece| {
+            .code => |part| {
                 if (piece_of_joined) {
-                    try s.text(" ");
+                    try page.escaped(" ");
                 } else {
-                    if (s.plain == 0) try s.put("<code>");
-                    s.joining = e.span;
-                    s.joining_code = true;
+                    if (page.plain == 0) try page.put("<code>");
+                    page.joining = e.span;
+                    page.joined = .code;
                 }
-                try s.piece(piece.of(text));
+                try page.piece(part.of(source));
             },
-            .html => |piece| {
-                if (s.in_html_block) {
-                    if (s.options.unsafe) {
-                        try s.raw(piece.of(text));
-                        try s.put("\n");
+            .html => |part| {
+                if (page.in_html_block) {
+                    if (page.options.unsafe) {
+                        try page.raw(part.of(source));
+                        try page.put("\n");
                     }
-                    continue;
+                    return;
                 }
-                if (s.plain != 0) {
-                    if (piece_of_joined) try s.text("\n");
-                    try s.piece(piece.of(text));
-                } else if (s.options.unsafe) {
-                    if (piece_of_joined) try s.put("\n");
-                    try s.raw(piece.of(text));
-                } else if (!piece_of_joined) try s.put("<!-- raw HTML omitted -->");
-                s.joining = e.span;
-                s.joining_code = false;
+                if (page.plain != 0) {
+                    if (piece_of_joined) try page.escaped("\n");
+                    try page.piece(part.of(source));
+                } else if (page.options.unsafe) {
+                    if (piece_of_joined) try page.put("\n");
+                    try page.raw(part.of(source));
+                } else if (!piece_of_joined) try page.put("<!-- raw HTML omitted -->");
+                page.joining = e.span;
+                page.joined = .html;
             },
-            .soft_break => if (s.plain != 0) try s.text(" ") else switch (s.options.soft_break) {
-                .newline => try s.put("\n"),
-                .space => try s.put(" "),
-                .br => try s.put("<br />\n"),
+            .soft_break => if (page.plain != 0) try page.escaped(" ") else switch (page.options.soft_break) {
+                .newline => try page.put("\n"),
+                .space => try page.put(" "),
+                .br => try page.put("<br />\n"),
             },
-            .hard_break => if (s.plain != 0) try s.text(" ") else try s.put("<br />\n"),
+            .hard_break => if (page.plain != 0) try page.escaped(" ") else try page.put("<br />\n"),
             .rule => {
-                try s.cr();
-                try s.put("<hr />\n");
+                try page.cr();
+                try page.put("<hr />\n");
             },
             // A task list item's marker, as GFM's spec writes it.
-            .task => |done| if (s.plain == 0) try s.put(if (done) "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "<input disabled=\"\" type=\"checkbox\"> "),
+            .task => |done| if (page.plain == 0) try page.put(if (done) "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "<input disabled=\"\" type=\"checkbox\"> "),
         }
     }
-    try s.endJoin();
-}
 
-fn push(s: *State, c: Container) void {
-    aegis.assert.invariant(s.depth < most_depth, "containers nest no deeper than the depth limit allows");
-    s.containers[s.depth] = c;
-    s.depth += 1;
-}
+    /// Writes the caller's `id` and attributes, in a tag not ended yet.
+    fn attributes(page: *Page, tag: *const Tag) Writer.Error!void {
+        if (tag.id) |id| try page.attribute("id", id);
+        for (tag.attributes) |a| {
+            aegis.assert.invariant(isAttributeName(a.name), "an attribute's name is letters, digits, `-`, `_` and `:`");
+            try page.attribute(a.name, a.value);
+        }
+    }
 
-/// Whether a paragraph here is in an item of a tight list.
-fn inTightItem(s: *const State) bool {
-    return s.depth >= 2 and s.containers[s.depth - 1] == .item and s.containers[s.depth - 2] == .tight_list;
-}
+    fn attribute(page: *Page, name: []const u8, value: []const u8) Writer.Error!void {
+        try page.put(" ");
+        try page.put(name);
+        try page.put("=\"");
+        try escape(page.w, value);
+        try page.put("\"");
+    }
 
-fn enter(s: *State, e: Events.Event, n: Events.Node) Error!void {
-    const text = s.document.text();
-    if (s.plain != 0) {
-        // Inside an image's alt text only text counts.
-        if (n == .image) s.plain += 1;
-        return;
+    /// Writes an opening tag that says nothing of its own: `start`, up to its
+    /// name, then what `tag` says, then `end`, from its `>`.
+    fn openTag(page: *Page, start: []const u8, tag: *const Tag, end: []const u8) Writer.Error!void {
+        try page.put(start);
+        try page.attributes(tag);
+        try page.put(end);
     }
-    switch (n) {
-        .block_quote => {
-            try s.cr();
-            try s.put("<blockquote>\n");
-            push(s, .quote);
-        },
-        .list => |l| {
-            try s.cr();
-            if (!l.ordered) {
-                try s.put("<ul>\n");
-            } else if (l.start == 1) {
-                try s.put("<ol>\n");
-            } else try s.w.print("<ol start=\"{d}\">\n", .{l.start});
-            s.at_line_start = true;
-            s.started = true;
-            push(s, if (l.tight) .tight_list else .list);
-        },
-        .item => {
-            try s.cr();
-            try s.put("<li>");
-            push(s, .item);
-        },
-        .paragraph => if (!inTightItem(s)) {
-            try s.cr();
-            try s.put("<p>");
-        },
-        .heading => |h| {
-            try s.cr();
-            try s.w.print("<h{d}>", .{h.level.widen(u8)});
-            s.started = true;
-            s.at_line_start = false;
-        },
-        .code_block => |c| {
-            try s.cr();
-            try s.put("<pre><code");
-            const language = resolve.firstWord(c.info.of(text));
-            if (language.len != 0) {
-                try s.put(" class=\"language-");
-                try unescaped(s.w, language);
-                try s.put("\"");
-            }
-            try s.put(">");
-            s.in_code_block = true;
-        },
-        .html_block => {
-            try s.cr();
-            if (!s.options.unsafe) try s.put("<!-- raw HTML omitted -->");
-            s.in_html_block = true;
-        },
-        .emphasis => try s.put("<em>"),
-        .strong => try s.put("<strong>"),
-        .strikethrough => try s.put("<del>"),
-        .table => {
-            try s.cr();
-            try s.put("<table>\n");
-            s.in_body = false;
-        },
-        .table_head => {
-            try s.put("<thead>\n");
-            s.in_head = true;
-        },
-        .table_row => {
-            if (!s.in_head and !s.in_body) {
-                try s.put("<tbody>\n");
-                s.in_body = true;
-            }
-            try s.put("<tr>\n");
-        },
-        .table_cell => |a| {
-            try s.put(if (s.in_head) "<th" else "<td");
-            try s.put(switch (a) {
-                .none => "",
-                .left => " align=\"left\"",
-                .center => " align=\"center\"",
-                .right => " align=\"right\"",
-            });
-            try s.put(">");
-            s.in_cell = true;
-        },
-        .link => |l| {
-            try s.put("<a href=\"");
-            try destination(s, l);
-            try s.put("\"");
-            try title(s, l);
-            try s.put(">");
-        },
-        .image => |l| {
-            try s.put("<img src=\"");
-            try destination(s, l);
-            try s.put("\" alt=\"");
-            s.plain = 1;
-        },
-        else => {},
-    }
-    _ = e;
-}
 
-fn exit(s: *State, n: Events.Node) Error!void {
-    if (s.plain != 0) {
-        if (n != .image) return;
-        s.plain -= 1;
-        if (s.plain != 0) return;
-        try s.put("\"");
-        try title(s, n.image);
-        try s.put(" />");
-        return;
+    fn open(page: *Page, n: Events.Node, tag: *const Tag) Writer.Error!void {
+        if (page.plain != 0) {
+            // Inside an image's alt text only text counts.
+            if (n == .image) page.plain += 1;
+            return;
+        }
+        switch (n) {
+            .block_quote => {
+                try page.cr();
+                try page.openTag("<blockquote", tag, ">\n");
+                page.push(.quote);
+            },
+            .list => |l| {
+                try page.cr();
+                try page.put(if (l.ordered) "<ol" else "<ul");
+                if (l.ordered and l.start != 1) try page.w.print(" start=\"{d}\"", .{l.start});
+                try page.openTag("", tag, ">\n");
+                page.push(if (l.tight) .tight_list else .list);
+            },
+            .item => {
+                try page.cr();
+                try page.openTag("<li", tag, ">");
+                page.push(.item);
+            },
+            .paragraph => if (!page.inTightItem()) {
+                try page.cr();
+                try page.openTag("<p", tag, ">");
+            },
+            .heading => |h| {
+                try page.cr();
+                try page.w.print("<h{d}", .{h.level.widen(u8)});
+                try page.openTag("", tag, ">");
+            },
+            .code_block => |c| {
+                try page.cr();
+                try page.openTag("<pre", tag, "><code");
+                const language = resolve.firstWord(c.info.of(page.events.document.text()));
+                if (language.len != 0) {
+                    try page.put(" class=\"language-");
+                    try unescaped(page.w, language);
+                    try page.put("\"");
+                }
+                try page.put(">");
+                page.in_code_block = true;
+            },
+            .html_block => {
+                try page.cr();
+                if (!page.options.unsafe) try page.put("<!-- raw HTML omitted -->");
+                page.in_html_block = true;
+            },
+            .front_matter => {},
+            .emphasis => try page.openTag("<em", tag, ">"),
+            .strong => try page.openTag("<strong", tag, ">"),
+            .strikethrough => try page.openTag("<del", tag, ">"),
+            .table => {
+                try page.cr();
+                try page.openTag("<table", tag, ">\n");
+                page.in_body = false;
+            },
+            .table_head => {
+                try page.openTag("<thead", tag, ">\n");
+                page.in_head = true;
+            },
+            .table_row => {
+                if (!page.in_head and !page.in_body) {
+                    try page.put("<tbody>\n");
+                    page.in_body = true;
+                }
+                try page.openTag("<tr", tag, ">\n");
+            },
+            .table_cell => |a| {
+                try page.put(if (page.in_head) "<th" else "<td");
+                try page.put(switch (a) {
+                    .none => "",
+                    .left => " align=\"left\"",
+                    .center => " align=\"center\"",
+                    .right => " align=\"right\"",
+                });
+                try page.openTag("", tag, ">");
+                page.in_cell = true;
+            },
+            .link => |l| {
+                try page.put("<a href=\"");
+                try page.destination(l, tag);
+                try page.put("\"");
+                try page.title(l, tag);
+                try page.openTag("", tag, ">");
+            },
+            .image => |l| {
+                try page.put("<img src=\"");
+                try page.destination(l, tag);
+                try page.put("\" alt=\"");
+                page.image = tag.*;
+                page.plain = 1;
+            },
+        }
     }
-    switch (n) {
-        .block_quote => {
-            s.depth -= 1;
-            try s.cr();
-            try s.put("</blockquote>\n");
-        },
-        .list => |l| {
-            s.depth -= 1;
-            try s.cr();
-            try s.put(if (l.ordered) "</ol>\n" else "</ul>\n");
-        },
-        .item => {
-            s.depth -= 1;
-            try s.put("</li>\n");
-        },
-        .paragraph => if (!inTightItem(s)) try s.put("</p>\n"),
-        .heading => |h| {
-            try s.w.print("</h{d}>\n", .{h.level.widen(u8)});
-            s.at_line_start = true;
-        },
-        .code_block => {
-            s.in_code_block = false;
-            try s.put("</code></pre>\n");
-        },
-        .html_block => {
-            s.in_html_block = false;
-            try s.cr();
-        },
-        .emphasis => try s.put("</em>"),
-        .strong => try s.put("</strong>"),
-        .strikethrough => try s.put("</del>"),
-        .table => {
-            if (s.in_body) try s.put("</tbody>\n");
-            try s.put("</table>\n");
-        },
-        .table_head => {
-            try s.put("</thead>\n");
-            s.in_head = false;
-        },
-        .table_row => try s.put("</tr>\n"),
-        .table_cell => {
-            try s.put(if (s.in_head) "</th>\n" else "</td>\n");
-            s.in_cell = false;
-        },
-        .link => try s.put("</a>"),
-        else => {},
+
+    fn close(page: *Page, n: Events.Node) Writer.Error!void {
+        if (page.plain != 0) {
+            if (n != .image) return;
+            page.plain -= 1;
+            if (page.plain != 0) return;
+            try page.put("\"");
+            try page.title(n.image, &page.image);
+            try page.openTag("", &page.image, " />");
+            page.image = .{};
+            return;
+        }
+        switch (n) {
+            .block_quote => {
+                page.pop();
+                try page.cr();
+                try page.put("</blockquote>\n");
+            },
+            .list => |l| {
+                page.pop();
+                try page.cr();
+                try page.put(if (l.ordered) "</ol>\n" else "</ul>\n");
+            },
+            .item => {
+                page.pop();
+                try page.put("</li>\n");
+            },
+            .paragraph => if (!page.inTightItem()) try page.put("</p>\n"),
+            .heading => |h| {
+                try page.w.print("</h{d}", .{h.level.widen(u8)});
+                try page.put(">\n");
+            },
+            .code_block => {
+                page.in_code_block = false;
+                try page.put("</code></pre>\n");
+            },
+            .html_block => {
+                page.in_html_block = false;
+                try page.cr();
+            },
+            .front_matter => {},
+            .emphasis => try page.put("</em>"),
+            .strong => try page.put("</strong>"),
+            .strikethrough => try page.put("</del>"),
+            .table => {
+                if (page.in_body) try page.put("</tbody>\n");
+                try page.put("</table>\n");
+            },
+            .table_head => {
+                try page.put("</thead>\n");
+                page.in_head = false;
+            },
+            .table_row => try page.put("</tr>\n"),
+            .table_cell => {
+                try page.put(if (page.in_head) "</th>\n" else "</td>\n");
+                page.in_cell = false;
+            },
+            .link => try page.put("</a>"),
+            .image => aegis.assert.never("an image's exit is given after its enter"),
+        }
     }
+
+    /// Writes the title attribute of `link`, where it has a title: the title it means, escaped for
+    /// HTML, or the caller's.
+    fn title(page: *Page, link: Events.Link, tag: *const Tag) Writer.Error!void {
+        if (tag.title) |given| {
+            if (given.len != 0) try page.attribute("title", given);
+            return;
+        }
+        const written = page.events.title(link) orelse return;
+        try page.put(" title=\"");
+        try resolve.title(page.w, page.events.document, written, escape);
+        try page.put("\"");
+    }
+
+    /// Writes `link`'s destination for an `href` or a `src`: the one way there, for every kind of
+    /// link and image, and for the caller's in its place. The safe page judges the URL as it is
+    /// written, resolved by the same `resolve`, never the text that spells it. What a browser
+    /// drops from a URL before it reads the scheme (controls and spaces before it, tabs and line
+    /// endings in it) is percent-encoded, so it stays, and the URL has no scheme.
+    fn destination(page: *Page, link: Events.Link, tag: *const Tag) Writer.Error!void {
+        const document = page.events.document;
+        if (tag.destination) |given| {
+            if (page.options.unsafe or !dangerous(given)) try escapeHref(page.w, given);
+            return;
+        }
+        if (!page.options.unsafe) {
+            var buffer: [judged]u8 = undefined;
+            var start: Writer = .fixed(&buffer);
+            // glint-ignore: Z026 -- the buffer is full, and holds all that is judged
+            resolve.destination(&start, document, link, resolve.plain) catch |err| switch (err) {
+                error.WriteFailed => {},
+            };
+            if (dangerous(start.buffered())) return;
+        }
+        try resolve.destination(page.w, document, link, escapeHref);
+    }
+};
+
+fn isAttributeName(name: []const u8) bool {
+    for (name) |c| switch (c) {
+        'a'...'z', 'A'...'Z', '0'...'9', '-', '_', ':' => {},
+        else => return false,
+    };
+    return name.len != 0;
 }
 
 /// The tags GFM's tagfilter writes as text: they change how HTML around
@@ -444,14 +613,6 @@ pub fn escape(w: *Writer, bytes: []const u8) Writer.Error!void {
         at += read.len;
     }
     try w.writeAll(bytes[run..]);
-}
-
-/// Writes `link`'s title attribute, where it has a title: the title it means, escaped for HTML.
-fn title(s: *State, link: Events.Link) Writer.Error!void {
-    const written = s.events.title(link) orelse return;
-    try s.put(" title=\"");
-    try resolve.title(s.w, s.document, written, escape);
-    try s.put("\"");
 }
 
 /// The bytes an info string means, its backslash escapes and character references resolved,
@@ -519,24 +680,6 @@ fn dangerous(url: []const u8) bool {
     }
     for ([_][]const u8{ "javascript:", "vbscript:", "file:" }) |scheme| if (std.ascii.startsWithIgnoreCase(url, scheme)) return true;
     return false;
-}
-
-/// Writes `link`'s destination for an `href` or a `src`: the one way there, for every kind of link
-/// and image. The safe writer judges the URL as it is written, resolved by the same `resolve`,
-/// never the text that spells it. What a browser drops from a URL before it reads the scheme
-/// (controls and spaces before it, tabs and line endings in it) is percent-encoded, so it stays,
-/// and the URL has no scheme.
-fn destination(s: *State, link: Events.Link) Writer.Error!void {
-    if (!s.options.unsafe) {
-        var buffer: [judged]u8 = undefined;
-        var start: Writer = .fixed(&buffer);
-        // glint-ignore: Z026 -- the buffer is full, and holds all that is judged
-        resolve.destination(&start, s.document, link, resolve.plain) catch |err| switch (err) {
-            error.WriteFailed => {},
-        };
-        if (dangerous(start.buffered())) return;
-    }
-    try resolve.destination(s.w, s.document, link, escapeHref);
 }
 
 const testing = std.testing;

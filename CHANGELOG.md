@@ -6,6 +6,13 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `html.Page`: the HTML writer an event at a time, so a caller's loop changes what is written: an event left out,
+  changed, or replaced by text (`html.Page.text`, escaped) or HTML (`html.Page.html`) of its own. `html.Page.enter`
+  writes a tag with what a `html.Tag` says: an id, another destination or title, attributes. A destination given there
+  is judged as the text's is. `html.write` writes what it did.
+
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).

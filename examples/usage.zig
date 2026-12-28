@@ -39,5 +39,20 @@ fn writing(gpa: std.mem.Allocator) !void {
     // Safe by default: raw HTML left out, a destination that runs script emptied.
     try datapad.html.render(gpa, &out.writer, text, .{});
     std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> <!-- raw HTML omitted -->world<!-- raw HTML omitted -->, <a href=\"\">click</a></p>\n"));
+
+    // An event at a time, to change what is written: here each link is marked, a script's still emptied.
+    out.clearRetainingCapacity();
+    var document = try datapad.Document.parse(gpa, text, .{});
+    defer document.deinit();
+    var events = try datapad.Events.init(gpa, &document);
+    defer events.deinit();
+    var page: datapad.html.Page = .init(&out.writer, &events, .{});
+    while (try events.next()) |event| {
+        if (event.kind == .enter and event.kind.enter == .link) {
+            try page.enter(event, .{ .attributes = &.{.{ .name = "rel", .value = "nofollow" }} });
+        } else if (event.kind != .html) try page.event(event);
+    }
+    try page.finish();
+    std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> world, <a href=\"\" rel=\"nofollow\">click</a></p>\n"));
     // --- README:html ---
 }

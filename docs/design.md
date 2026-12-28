@@ -24,7 +24,8 @@ Out, by decision:
   punctuation, alerts: in neither spec. The block and inline layers take a
   construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
-  events with a stack, as every renderer does anyway.
+  events with a stack, as every renderer does anyway, and one that wants other
+  output changes the events on their way to the writer.
 - Other writers (round trip, man, LaTeX, a terminal), syntax highlighting of code
   blocks (datapad gives the info string) and heading slugs (a link checker's
   policy, not Markdown's).
@@ -78,6 +79,22 @@ or ends at: text costs a byte for a byte, and a mark what it can make, so a
 16 MiB line of letters takes 16 MiB and not what as many brackets would.
 `html.render` is both passes and the writer in one call, and frees what they
 allocated before it returns.
+
+## Changing what is written
+
+The writer is `html.Page`: a value given one event at a time, by a loop that is the caller's. Whatever stands between
+`Events.next` and `Page.event` changes the output, so there is no hook, no callback to be called back from and no list
+of events to edit: a caller leaves an event out, gives one changed, or writes its own text or HTML there, one event
+becoming none or many. `html.write` is that loop with nothing in it.
+
+An event is spans of the text, so what the caller made cannot be one. It goes to the page beside the events: `text`,
+escaped, and `html`, as it is. What an opening tag says beside its event (another destination or title, an id,
+attributes) is a `Tag` given with the enter event, because the page must write it inside the tag. The safe page judges a
+destination given there as it judges the text's: the caller may have made it from the text. `html` alone is trusted, by
+its name.
+
+The page keeps what depends on nesting (tight lists, an image's alternative text, a table's head) and checks that a
+container's exit follows its enter, in every build.
 
 ## Positions
 
