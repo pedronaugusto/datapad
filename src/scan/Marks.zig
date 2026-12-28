@@ -15,6 +15,8 @@ lines: u32 = 0,
 delimiters: u32 = 0,
 /// `` ` ``.
 backticks: u32 = 0,
+/// `$`.
+dollars: u32 = 0,
 /// `[` and `]`.
 opening: u32 = 0,
 closing: u32 = 0,
@@ -38,6 +40,7 @@ pub fn add(m: *Marks, line: []const u8) void {
     for (line, 0..) |c, i| switch (c) {
         '*', '_', '~' => m.delimiters += 1,
         '`' => m.backticks += 1,
+        '$' => m.dollars += 1,
         '[' => m.opening += 1,
         ']' => m.closing += 1,
         '<' => m.less += 1,
@@ -60,13 +63,14 @@ const testing = std.testing;
 
 test "a line's marks are counted, a URL and an address where one can be" {
     var m: Marks = .{};
-    m.add("*a* _b_ ~c~ `d` [e](f) <g> \\h &i; j|k");
+    m.add("*a* _b_ ~c~ `d` [e](f) <g> \\h &i; j|k $l$");
     m.add("www.a.b ww. http://c x:/y d@e @f g@");
     try testing.expectEqual(Marks{
-        .bytes = 38 + 36,
+        .bytes = 42 + 36,
         .lines = 2,
         .delimiters = 6,
         .backticks = 2,
+        .dollars = 2,
         .opening = 1,
         .closing = 1,
         .less = 1,

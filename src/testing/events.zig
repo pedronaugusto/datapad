@@ -66,6 +66,10 @@ pub fn write(w: *std.Io.Writer, events: *Events, text: []const u8) (std.Io.Write
                 try w.writeAll("code ");
                 try quoted(w, piece.of(text));
             },
+            .math => |m| {
+                try w.writeAll(if (m.display) "display " else "math ");
+                try quoted(w, m.content.of(text));
+            },
             .html => |piece| {
                 try w.writeAll("raw ");
                 try quoted(w, piece.of(text));

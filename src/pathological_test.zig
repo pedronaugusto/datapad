@@ -444,3 +444,13 @@ test "footnotes: named many times, by each other, never closed, and nested as de
         try expectCase("footnotes in footnotes", text.items, .github, deepest, null);
     }
 }
+
+test "dollars: never closed, one and two, with backticks and escapes between" {
+    const gpa = testing.allocator;
+    const n = 20000;
+    for ([_][]const u8{ "$a ", "$", "$$ ", "$$a $b ", "$$a$", "$$a\\$", "$`", "$`a` ", "$$a`", "$$$a ", "$a\\" }) |piece| {
+        const text = try repeat(gpa, piece, n, "");
+        defer gpa.free(text);
+        try expectCase(piece, text, .github, .{}, null);
+    }
+}

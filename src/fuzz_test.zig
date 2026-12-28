@@ -32,6 +32,7 @@ const examples = [_][]const u8{
     "| <http://x/a\\|b> www.a.b/c\\|d <b t=\"\\|\"> `\\|` [l\\|m] [n](\\| \"\\\\|\") [[t\\|l]] |\n|---|\n\n[l|m]: /u\n",
     "*a **a b a** a* _a_ __b__ a_b_ [ (]( [a](<b ![[]() [a](b ```",
     "> [!NOTE]\n> text\n> - item\n\n> [!tip]\n\n>  [!CAUTION] \n>\n> # h\n",
+    "$a$ $5 $$\nb *c*\n$$ $`d`$ [$e](f)$ \\$ ![$g$](h)\n\n# $i$\n\n| $a \\| b$ |\n|---|\n",
     "a[^1] ![b[^1]](c) # [^x]\n\n[^1]: d[^x]\n\n    - e[^1]\n[^x]:\n[^1]: again\n> [^y]: f[^y]\n\n# fn:1\n",
     "# a\n# a\n# a-1\n# `a` ![b](c)\n[x](#a)\n",
 };
@@ -48,6 +49,7 @@ fn extensionsFrom(s: *shakedown.Source) Extensions {
         .heading_ids = gen.boolean(s),
         .alerts = gen.boolean(s),
         .footnotes = gen.boolean(s),
+        .math = gen.boolean(s),
     };
 }
 
@@ -131,6 +133,7 @@ fn drain(document: *const Document, text: []const u8) !Drained {
                 try testing.expect(e.span.start.compare(last_start) != .lt);
                 last_start = e.span.start;
                 if (e.kind == .footnote_reference) try testing.expect(inside(e.kind.footnote_reference.label, e.span));
+                if (e.kind == .math) try testing.expect(inside(e.kind.math.content, e.span));
                 if (e.kind == .text) for (e.span.of(text)) |c| try testing.expect(c != '\n' and c != '\r');
             },
         }

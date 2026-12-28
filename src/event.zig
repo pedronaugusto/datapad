@@ -77,6 +77,14 @@ pub const Node = union(enum) {
 /// where it is one.
 pub const Reference = struct { first: u21, second: u21 = 0 };
 
+/// A line of math: TeX, as written.
+pub const Math = struct {
+    /// The line's part of what is between the dollars.
+    content: Span,
+    /// Whether it is displayed, `$$…$$`, or in the line of text.
+    display: bool,
+};
+
 /// Where the text names a footnote.
 pub const FootnoteReference = struct {
     /// The footnote's number, from 1 in the order they are first named.
@@ -127,6 +135,8 @@ pub const Event = struct {
         /// an HTML block's lines each span themselves. In a table's cell each
         /// `\|` in it is a pipe.
         html: Span,
+        /// Math, one event for each of its lines, as `code` is.
+        math: Math,
         /// A footnote's reference, `[^label]`.
         footnote_reference: FootnoteReference,
         soft_break,

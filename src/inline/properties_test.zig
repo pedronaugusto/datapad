@@ -21,7 +21,7 @@ const pieces = [_][]const u8{
     "&amp;", "&#35;", "&#x;",      "&ngE;",  "\\",    "\\*",      "\\[",       "<http://a.b>", "<a@b.c>", "(",
     ")",     "\"t\"", "'",         "\u{e9}", "\xff",  "\x00",     "x*y",       "_a_",          "!",       "&",
     "[[",    "]]",    "|",         "[[a]]",  "[[a|",  "![[",      "~",         "~~",           "| b |",   "www.a.b",
-    "\\|",   "\\\\|", "| b\\|c |", "[^a]",   "[^",    "![^b]",
+    "\\|",   "\\\\|", "| b\\|c |", "[^a]",   "[^",    "![^b]",    "$",         "$$",           "$x$",     "$`",
 };
 /// What a text may start with: front matter, closed or not.
 const heads = [_][]const u8{ "", "", "---\nk: v\n---\n", "+++\nk = 1\n+++\n", "---\n", "---\n...\n" };
@@ -117,6 +117,11 @@ fn check(text: []const u8, extensions: Extensions) !void {
                         try testing.expect(inside(piece, e.span));
                         for (piece.of(text)) |c| try testing.expect(c != '\n' and c != '\r');
                     },
+                    .math => |m| {
+                        try testing.expect(bytes[0] == '$' and bytes[bytes.len - 1] == '$');
+                        try testing.expect(inside(m.content, e.span));
+                        for (m.content.of(text)) |c| try testing.expect(c != '\n' and c != '\r');
+                    },
                     .html => |piece| {
                         try testing.expect(inside(piece, e.span));
                         for (piece.of(text)) |c| try testing.expect(c != '\n' and c != '\r');
@@ -146,6 +151,7 @@ test "the events' guarantees hold on generated text" {
                 .heading_ids = gen.intRange(s, u8, 0, 1) == 1,
                 .alerts = gen.intRange(s, u8, 0, 1) == 1,
                 .footnotes = gen.intRange(s, u8, 0, 1) == 1,
+                .math = gen.intRange(s, u8, 0, 1) == 1,
             };
             try check(draw(s, &buffer), extensions);
         }
@@ -173,6 +179,7 @@ test "a table's cell reads as a paragraph of its text does, each `|` written `\\
                 .autolinks = gen.boolean(s),
                 .tagfilter = gen.boolean(s),
                 .wikilinks = gen.boolean(s),
+                .math = gen.boolean(s),
             };
             var tables = others;
             tables.tables = true;

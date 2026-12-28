@@ -129,7 +129,7 @@ pub const Page = struct {
     plain: usize = 0,
     /// The outermost image's tag, which its exit ends.
     image: Tag = .{},
-    /// A code span or raw HTML whose pieces are being joined: its span.
+    /// A code span, math or raw HTML whose pieces are being joined: its span.
     joining: ?Span = null,
     joined: Joined = .html,
     in_code_block: bool = false,
@@ -149,7 +149,7 @@ pub const Page = struct {
     pub const Container = enum(u8) { quote, list, tight_list, item, footnote };
 
     /// What the pieces being joined are of.
-    pub const Joined = enum { code, html };
+    pub const Joined = enum { code, math, html };
 
     /// A page of `events`, written to `w`. Nothing is written yet.
     pub fn init(w: *Writer, events: *const Events, options: Options) Page {
@@ -239,7 +239,7 @@ pub const Page = struct {
         if (page.in_cell) try resolve.pipes(page.w, bytes, resolve.plain) else try resolve.plain(page.w, bytes);
     }
 
-    /// A code span's or raw HTML's bytes as text: in a table's cell, each
+    /// A code span's, math's or raw HTML's bytes as text: in a table's cell, each
     /// `\|` a pipe.
     fn piece(page: *Page, bytes: []const u8) Writer.Error!void {
         if (!page.in_cell) return page.escaped(bytes);
@@ -260,6 +260,7 @@ pub const Page = struct {
         if (page.joining == null) return;
         if (page.plain == 0) switch (page.joined) {
             .code => try page.put("</code>"),
+            .math => try page.put("</span>"),
             .html => {},
         };
         page.joining = null;
@@ -294,7 +295,7 @@ pub const Page = struct {
         }
         const source = page.events.document.text();
         const piece_of_joined = switch (e.kind) {
-            .code, .html => page.joining != null and std.meta.eql(page.joining.?, e.span),
+            .code, .math, .html => page.joining != null and std.meta.eql(page.joining.?, e.span),
             else => false,
         };
         if (!piece_of_joined) try page.endJoin();
@@ -325,6 +326,17 @@ pub const Page = struct {
                     page.joined = .code;
                 }
                 try page.piece(part.of(source));
+            },
+            // The TeX as it is written, for what the page has to set it.
+            .math => |m| {
+                if (piece_of_joined) {
+                    try page.escaped("\n");
+                } else {
+                    if (page.plain == 0) try page.put(if (m.display) "<span class=\"math math-display\">" else "<span class=\"math math-inline\">");
+                    page.joining = e.span;
+                    page.joined = .math;
+                }
+                try page.piece(m.content.of(source));
             },
             .html => |part| {
                 if (page.in_html_block) {

@@ -1,6 +1,6 @@
-//! What GitHub reads past GFM's spec: heading ids, alerts and footnotes. The events, the HTML, and
-//! what a stranger's text may not do with them: name an element of the page
-//! around it, or give two elements one name.
+//! What GitHub reads past GFM's spec: heading ids, alerts, footnotes and
+//! math. The events, the HTML, and what a stranger's text may not do with them:
+//! name an element of the page around it, or give two elements one name.
 const std = @import("std");
 const shakedown = @import("shakedown");
 const Document = @import("Document.zig");
@@ -389,6 +389,74 @@ test "a document's footnotes: each definition with its place, whether it is name
     try testing.expectEqual(null, document.findFootnote("A"));
 }
 
+const math: Document.Options = .{ .extensions = .{ .math = true } };
+
+test "math is TeX: no Markdown is read in it, and it is given a line at a time" {
+    try dump.expect("$a_1*b*$ and $`c$ d`$ *e*\n", math,
+        \\<para
+        \\  math "a_1*b*"
+        \\  " and "
+        \\  math "c$ d"
+        \\  " "
+        \\  <em
+        \\    "e"
+        \\  >em
+        \\>para
+        \\
+    );
+    // Over lines in a container, without its markers.
+    try dump.expect("> $$\n> \\frac{a}{b}\n> [c](d)\n> $$\n", math,
+        \\<quote
+        \\  <para
+        \\    display "\frac{a}{b}"
+        \\    display "[c](d)"
+        \\  >para
+        \\>quote
+        \\
+    );
+    // Whichever starts first, math or a code span, is read; a link's text ends in neither.
+    try dump.expect("`$a` b$ [$c](d)$\n", math,
+        \\<para
+        \\  code "$a"
+        \\  " b$ ["
+        \\  math "c](d)"
+        \\>para
+        \\
+    );
+}
+
+test "no math: money, an escaped dollar, a dollar in code, one never closed, the flag off" {
+    for ([_][]const u8{ "It is $5, not $6.\n", "\\$a$\n", "$a\\$\n", "from $HOME to `$HOME`\n", "$$a\n\nb$$\n", "$$$a$$$\n" }) |text| {
+        var document = try Document.parse(testing.allocator, text, math);
+        defer document.deinit();
+        var events = try Events.init(testing.allocator, &document);
+        defer events.deinit();
+        while (try events.next()) |e| if (e.kind == .math) {
+            std.log.err("{s}: read as math", .{text});
+            return error.TestUnexpectedResult;
+        };
+    }
+    try expectHtml("$a$\n", .{}, "<p>$a$</p>\n");
+}
+
+test "math in HTML is escaped, whatever is in it" {
+    try expectHtml("$a<b$ $$\n</span><script>\n\"&amp;\"\n$$\n", .{ .parse = math, .html = .{ .unsafe = true } }, "<p><span class=\"math math-inline\">a&lt;b</span> <span class=\"math math-display\">&lt;/span&gt;&lt;script&gt;\n&quot;&amp;amp;&quot;</span></p>\n");
+    // In an image's text it is its letters; in a table's cell a pipe is written `\|`.
+    try expectHtml("![$a$](/u)\n", .{ .parse = math }, "<p><img src=\"/u\" alt=\"a\" /></p>\n");
+    try expectHtml("| $a\\|b$ |\n|---|\n", .{ .parse = .{ .extensions = .{ .math = true, .tables = true } } },
+        \\<table>
+        \\<thead>
+        \\<tr>
+        \\<th><span class="math math-inline">a|b</span></th>
+        \\</tr>
+        \\</thead>
+        \\</table>
+        \\
+    );
+    // A heading's id has it, as it has a code span's.
+    try expectHtml("# The $x$ axis\n", .{ .parse = .{ .extensions = .{ .math = true, .heading_ids = true } }, .html = .{ .id_prefix = "" } }, "<h1 id=\"the-x-axis\">The <span class=\"math math-inline\">x</span> axis</h1>\n");
+}
+
 test "rendering frees everything at every failing allocation" {
-    try expectFreed("# a\n\n# a\n\n[x](#a)[^1]\n\n> [!NOTE]\n> b\n\n> [!NOTE]\n\n[^1]: c [^2]\n[^2]: d\n", .github);
+    try expectFreed("# a\n\n# a\n\n[x](#a)[^1]\n\n> [!NOTE]\n> b\n\n> [!NOTE]\n\n[^1]: c [^2] $d$\n[^2]: d\n", .github);
 }

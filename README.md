@@ -82,9 +82,9 @@ are entered and exited around what they hold (`enter` and `exit` with a `Node`: 
 item, code block, HTML block, front matter, table, table head, row and cell, emphasis, strong, strikethrough, link,
 image, alert, footnote). Between them come `text` (never across a line: a paragraph's lines arrive as text, break,
 text), `escape`, `reference` (an entity's or a numeric reference's code points), `code` (a code span's content after the
-spec's stripping), `html`, `spaces` (the columns left of a tab a container took part of, before a code or HTML block's
-line), `soft_break`, `hard_break`, `rule`, `task` and `footnote_reference`. Text the spec rewrites is given as its
-source span and its meaning, never as a copy, so every event maps back to the source.
+spec's stripping), `math`, `html`, `spaces` (the columns left of a tab a container took part of, before a code or HTML
+block's line), `soft_break`, `hard_break`, `rule`, `task` and `footnote_reference`. Text the spec rewrites is given as
+its source span and its meaning, never as a copy, so every event maps back to the source.
 
 A `Link` says how it was written (inline, reference, collapsed, shortcut, autolink, email, extended, wiki) and gives
 its destination's span as written; `writeDestination` unescapes it, a table cell's `\|` too, and decodes its
@@ -113,6 +113,10 @@ tables, task list items, strikethrough, extended autolinks and the tagfilter, ea
   indented by four columns. A `footnote_reference` has the footnote's number, and the `footnote` nodes come after
   everything else, in the order they are first named, wherever they are written; one nothing names is not given, and
   `Document.footnotes` lists them all. The HTML writer puts them in a section at the end, linked both ways.
+- `math`: `$x$`, `` $`x`$ `` and, displayed, `$$x$$` are `math` events with the TeX as written. `$5 and $6` is money: a
+  single `$` has no space right inside it and no digit after its second. The HTML writer puts the TeX, escaped, in a
+  `<span class="math math-inline">` or `math-display`, for a script of the page's to set; it is a stranger's TeX there, so
+  set it with that library's own safe mode.
 
 Two more are off unless asked for:
 
@@ -162,7 +166,7 @@ heading. Two texts on one page take a prefix each; a text you trust can take non
 
 ## Scope
 
-Out: definition lists, math, heading attributes, and smart punctuation (in neither
+Out: definition lists, heading attributes, and smart punctuation (in neither
 spec), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
 and reading files.
 

@@ -268,7 +268,7 @@ fn makeId(e: *Events) ?[]const u8 {
     var ahead = e.leaf;
     // An image's text is no text of the page.
     var images: usize = 0;
-    var code: ?Span = null;
+    var joined: ?Span = null;
     // Where a link passes the expansion limit, the events end: `next` refuses there.
     while (ahead.next() catch null) |ev| {
         e.inline_work += 1;
@@ -282,10 +282,11 @@ fn makeId(e: *Events) ?[]const u8 {
                     var buffer: [8]u8 = undefined;
                     ids.take(resolve.referred(r, &buffer), &e.inline_work);
                 },
-                .code => |piece| {
-                    // A line ending in a code span is a space.
-                    if (code != null and std.meta.eql(code.?, ev.span)) ids.take(" ", &e.inline_work);
-                    code = ev.span;
+                .code, .math => {
+                    // A line ending in a code span or math is a space.
+                    if (joined != null and std.meta.eql(joined.?, ev.span)) ids.take(" ", &e.inline_work);
+                    joined = ev.span;
+                    const piece = if (ev.kind == .math) ev.kind.math.content else ev.kind.code;
                     ids.take(piece.of(text), &e.inline_work);
                 },
                 else => {},
@@ -513,5 +514,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
 
 test {
     _ = event;
+    _ = Ids;
+    _ = Footnotes;
     _ = @import("inline.zig");
 }

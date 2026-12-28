@@ -20,6 +20,7 @@ const delimiters = @import("delimiters.zig");
 const links = @import("links.zig");
 const references = @import("../block/references.zig");
 const code = @import("code.zig");
+const math = @import("math.zig");
 const html = @import("html.zig");
 const autolink = @import("autolink.zig");
 const reference = @import("reference.zig");
@@ -79,7 +80,7 @@ pub const Memory = aegis.parts.Block(struct {
 pub fn counts(marks: Marks) Memory.Counts {
     const bytes: usize = marks.bytes;
     const pieces = @as(usize, marks.lines) +| marks.pipes;
-    const met = pieces +| marks.delimiters +| marks.backticks +| marks.opening +| marks.closing +|
+    const met = pieces +| marks.delimiters +| marks.backticks +| marks.dollars +| marks.opening +| marks.closing +|
         marks.less +| marks.greater +| marks.escapes +| 2 *| @as(usize, marks.urls);
     const listed = @min(2 *| met, bytes +| 2 *| @as(usize, marks.urls));
     const pairs: usize = @min(marks.opening, marks.closing);
@@ -116,7 +117,7 @@ parts: []Part,
 part_count: u32 = 0,
 /// The next item to give out.
 cursor: u32,
-/// In a code span or raw HTML over lines: where its next piece starts.
+/// In a code span, math or raw HTML over lines: where its next piece starts.
 piece: u32 = none,
 /// The images `next` is in: a footnote named in one's text is not in the
 /// page's.
@@ -310,10 +311,10 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                     .label = leaf.spanOf(it.start + "[^".len, it.end - "]".len),
                 } } };
             },
-            .code, .html => {
-                // One piece per line: a code span's content, raw HTML whole.
-                const from: u32 = if (leaf.piece != none) leaf.piece else if (it.kind == .code) it.a else it.start;
-                const to: u32 = if (it.kind == .code) it.b else it.end;
+            .code, .math, .math_display, .html => {
+                // One piece per line: a code span's or math's content, raw HTML whole.
+                const from: u32 = if (leaf.piece != none) leaf.piece else if (it.kind == .html) it.start else it.a;
+                const to: u32 = if (it.kind == .html) it.end else it.b;
                 const piece_end = if (std.mem.findScalarPos(u8, leaf.s[0..to], from, '\n')) |nl| nl else to;
                 if (piece_end < to) {
                     leaf.piece = @intCast(piece_end + 1);
@@ -323,7 +324,11 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                 }
                 const piece = leaf.spanOf(from, piece_end);
                 const whole = leaf.spanOf(it.start, it.end);
-                return .{ .span = whole, .kind = if (it.kind == .code) .{ .code = piece } else .{ .html = piece } };
+                return .{ .span = whole, .kind = switch (it.kind) {
+                    .code => .{ .code = piece },
+                    .html => .{ .html = piece },
+                    else => .{ .math = .{ .content = piece, .display = it.kind == .math_display } },
+                } };
             },
             .emphasis_open, .strong_open, .strike_open => {
                 leaf.cursor = it.next;
@@ -371,7 +376,7 @@ const special = blk: {
     var t: [256]bool = @splat(false);
     // `w`, `h` and `f` start GFM's extended www and URL autolinks, and a
     // cell's `|` is an escape.
-    for ("\n\\`*_~[!]<&whf|") |c| t[c] = true;
+    for ("\n\\`$*_~[!]<&whf|") |c| t[c] = true;
     break :blk t;
 };
 
@@ -443,6 +448,9 @@ const Parser = struct {
                 '\n' => p.lineEnding(),
                 '\\' => p.backslash(),
                 '`' => p.backticks(),
+                '$' => if (p.document.extensions.math) p.dollars() else {
+                    p.pos += 1;
+                },
                 '*', '_' => p.delimiterRun(c),
                 '~' => if (p.document.extensions.strikethrough) p.delimiterRun(c) else {
                     p.pos += 1;
@@ -591,6 +599,18 @@ const Parser = struct {
         }
     }
 
+    fn dollars(p: *Parser) void {
+        const s = p.s;
+        const start = p.pos;
+        var after = start;
+        while (after < s.len and s[after] == '$') : (p.work.* += 1) after += 1;
+        if (math.at(s, after - start, after, p.work)) |m| {
+            _ = p.add(start, m.after, if (after - start == 2) .math_display else .math, @intCast(m.start), @intCast(m.end));
+        } else {
+            p.pos = after;
+        }
+    }
+
     fn delimiterRun(p: *Parser, c: u8) void {
         const s = p.s;
         const start = p.pos;
@@ -635,7 +655,7 @@ const Parser = struct {
             return;
         }
         if (opener.wiki) |w| {
-            // A wikilink closes at its own `]]`; a code span or raw HTML in its label that ran past it leaves it text.
+            // A wikilink closes at its own `]]`; a code span, math or raw HTML in its label that ran past it leaves it text.
             if (at != w.close) return p.noLink();
             if (opener.bar != none) {
                 // The link's bar is no text of its label.

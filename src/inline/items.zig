@@ -22,6 +22,9 @@ pub const Kind = enum(u8) {
     code,
     /// Raw inline HTML.
     html,
+    /// Math, `$…$` or `$$…$$`, dollars included: `a` and `b` bound its content.
+    math,
+    math_display,
     /// A footnote's reference, `[^label]`: `a` is its definition.
     footnote,
     /// A line ending, with the spaces before it and after it.

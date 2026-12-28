@@ -25,12 +25,15 @@ pub const Extensions = packed struct {
     alerts: bool = false,
     /// GitHub: `[^label]` names a footnote, which `[^label]: text` defines.
     footnotes: bool = false,
+    /// GitHub: `$…$`, `$$…$$` and `` $`…`$ `` are math, TeX that is not read as
+    /// Markdown.
+    math: bool = false,
 
     /// CommonMark, and nothing past it.
     pub const commonmark: Extensions = .{};
     /// What GFM's spec adds to CommonMark's.
     pub const gfm: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true };
     /// `gfm`, and what GitHub reads past its spec: heading ids,
-    /// alerts and footnotes.
-    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true, .alerts = true, .footnotes = true };
+    /// alerts, footnotes and math.
+    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true, .alerts = true, .footnotes = true, .math = true };
 };

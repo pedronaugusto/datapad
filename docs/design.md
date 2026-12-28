@@ -14,14 +14,14 @@ extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 leading `---` or `+++` block given as the first block, its lines as text;
 datapad reads neither the YAML nor the TOML); what GitHub reads past GFM's spec, each a flag
-(`.github` sets them with GFM's): heading ids, alerts and footnotes;
-the HTML writer, CommonMark's reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
-`vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
+(`.github` sets them with GFM's): heading ids, alerts, footnotes and math;
+the HTML writer, CommonMark's reference HTML byte for byte, safe by default (raw
+HTML omitted, `javascript:`, `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
 write both as they are.
 
 Out, by decision:
 
-- Definition lists, math, superscript, heading attributes, smart
+- Definition lists, superscript, heading attributes, smart
   punctuation: in neither spec. The block and inline layers take a
   construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
@@ -43,7 +43,7 @@ stay in their layer or go down.
 | Blocks | `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
 | Document | `Document.zig`: the text it borrows and the block pass's tables. |
 | Event vocabulary | `event.zig`: `Event`, `Node`, `Link`, checked at 32 bytes at compile time. |
-| Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`. |
+| Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/math.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`. |
 | Inline rules | `inline/delimiters.zig` (emphasis), `inline/links.zig` (brackets, tails, labels, wikilinks). |
 | Inlines | `inline/Leaf.zig`: one leaf's inline pass and its events. |
 | Ids | `Ids.zig`: the headings' ids given so far, each made of its text and no other's. |
@@ -131,6 +131,21 @@ will be named later: a reference in a footnote after it is in no link back at it
 The HTML is cmark-gfm's, but for its ids: `fn:1`, `fnref:1`, `fnref:1:2`. They are of numbers, so no label is in one, and
 of a colon, which a heading's id never has, so none of the text's elements has another's.
 
+## Math
+
+`$…$`, `$$…$$` and `` $`…`$ `` are math: TeX, which datapad does not read. It is an inline as a code span is, found where
+it starts, its content literal and given a line at a time, with whether it is displayed. A ```` ```math ```` block is
+the code block it is, its info string `math`.
+
+GitHub publishes no grammar for it. Dollars are mostly money, so a single one is read by the rule pandoc publishes: no
+whitespace right inside either, no digit right after the second. A backtick before the closing dollars
+leaves them text, since a code span may start there and the `$HOME` in one is no math; `` $`…`$ `` is for TeX that has a
+dollar or a digit where the rule would not take it.
+Displayed math is no block: a line in it that starts a list or underlines a heading does so, as in a code span over
+lines, and the fenced block is there for that.
+
+The HTML writer writes the TeX escaped in a `span` with a class, and sets none of it.
+
 ## Heading ids
 
 `Extensions.heading_ids` is a flag of the parse and not of the writer, so the stream has the id where the page does: at
@@ -192,6 +207,8 @@ construct linear:
   are trimmed.
 - Wikilinks: the scan for `]]` stops at the first bracket, so each byte is read
   for one `[[` at most.
+- Math: a search stops where the next of its kind would start, at any dollar for `$`
+  and at the next `$$` for `$$`, so a byte is read for one of each at most.
 - Footnotes: each definition's end is in its record, so passing over one costs a step
   whatever it holds, and one inside others is read once. A label is read for one
   bracket alone.
