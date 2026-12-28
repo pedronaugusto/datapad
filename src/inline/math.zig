@@ -2,9 +2,12 @@
 //! `` $`…`$ `` where the text itself has what would end or start the first.
 //! What is between is TeX, not Markdown, and is not read further.
 //!
-//! GitHub publishes no grammar. A lone dollar is mostly money, so `$…$` is
-//! read by pandoc's rule (`tex_math_dollars`): no whitespace right inside
-//! either dollar, and no digit right after the second.
+//! GitHub publishes no grammar. A lone dollar is mostly money or a shell's
+//! variable, so `$…$` is read by pandoc's rule (`tex_math_dollars`), no
+//! whitespace right inside either dollar and no digit right after the second,
+//! and by what GitHub's pages were seen to do beside it: no letter right after
+//! the second, and no letter or digit right before the first. They are ASCII's,
+//! as prices and variables are, so math in a script without spaces is math.
 //!
 //! No search passes the place the next one of its kind would start: `$` stops
 //! at any dollar, `$$` at the next `$$`, both at a backtick, since a code span
@@ -40,22 +43,24 @@ fn isBlank(c: u8) bool {
     return chars.isSpaceOrTab(c) or c == '\n';
 }
 
-/// The math a run of `dollars` ending at `from` opens, or null: one dollar or
+/// The math the run of dollars `s[start..end]` opens, or null: one dollar or
 /// two do, more are text.
-pub fn at(s: []const u8, dollars: usize, from: usize, work: *u64) ?Found {
-    return switch (dollars) {
-        1 => single(s, from, work),
-        2 => display(s, from, work),
+pub fn at(s: []const u8, start: usize, end: usize, work: *u64) ?Found {
+    return switch (end - start) {
+        1 => single(s, start, work),
+        2 => display(s, end, work),
         else => null,
     };
 }
 
-fn single(s: []const u8, from: usize, work: *u64) ?Found {
+fn single(s: []const u8, dollar: usize, work: *u64) ?Found {
+    const from = dollar + 1;
     if (from == s.len or isBlank(s[from])) return null;
     if (s[from] == '`') return quoted(s, from + 1, work);
+    if (dollar != 0 and std.ascii.isAlphanumeric(s[dollar - 1])) return null;
     const run = nextRun(s, from, work) orelse return null;
     if (run.end - run.start != 1 or isBlank(s[run.start - 1])) return null;
-    if (run.end < s.len and std.ascii.isDigit(s[run.end])) return null;
+    if (run.end < s.len and std.ascii.isAlphanumeric(s[run.end])) return null;
     return .{ .start = from, .end = run.start, .after = run.end };
 }
 
@@ -121,7 +126,7 @@ test "math ends at its own dollars, and money is none" {
         var dollars: usize = 0;
         while (dollars < s.len and s[dollars] == '$') dollars += 1;
         var work: u64 = 0;
-        const found = at(s, dollars, dollars, &work);
+        const found = at(s, 0, dollars, &work);
         try testing.expect(work <= 2 * s.len);
         const want = c[1] orelse {
             try testing.expectEqual(null, found);
@@ -130,5 +135,32 @@ test "math ends at its own dollars, and money is none" {
         const f = found orelse return error.TestExpectedMath;
         try testing.expectEqualStrings(want, s[f.start..f.end]);
         try testing.expectEqual('$', s[f.after - 1]);
+    }
+}
+
+test "a dollar beside a letter or a digit starts and ends no math, but where backticks say it does" {
+    const testing = std.testing;
+    const cases = [_]struct { []const u8, ?[]const u8 }{
+        .{ "$HOME/$USER", null },
+        .{ "US$5 or CA$", null },
+        .{ "5$ or 6$", null },
+        .{ "$n$th", null },
+        .{ "($x$)", "x" },
+        .{ "-$x$-", "x" },
+        .{ "_$x$_", "x" },
+        .{ "\u{3042}$x$\u{3042}", "x" },
+        .{ "a$`x`$b", "x" },
+    };
+    for (cases) |c| {
+        const s = c[0];
+        const start = std.mem.findScalar(u8, s, '$') orelse return error.TestExpectedDollar;
+        var work: u64 = 0;
+        const found = at(s, start, start + 1, &work);
+        const want = c[1] orelse {
+            try testing.expectEqual(null, found);
+            continue;
+        };
+        const f = found orelse return error.TestExpectedMath;
+        try testing.expectEqualStrings(want, s[f.start..f.end]);
     }
 }

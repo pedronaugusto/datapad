@@ -137,10 +137,13 @@ of a colon, which a heading's id never has, so none of the text's elements has a
 it starts, its content literal and given a line at a time, with whether it is displayed. A ```` ```math ```` block is
 the code block it is, its info string `math`.
 
-GitHub publishes no grammar for it. Dollars are mostly money, so a single one is read by the rule pandoc publishes: no
-whitespace right inside either, no digit right after the second. A backtick before the closing dollars
-leaves them text, since a code span may start there and the `$HOME` in one is no math; `` $`…`$ `` is for TeX that has a
-dollar or a digit where the rule would not take it.
+GitHub publishes no grammar for it. Dollars are mostly money or a shell's variables, so a single one is read by the rule
+pandoc publishes, no whitespace right inside either and no digit right after the second, and by what others saw GitHub's
+pages do: no letter right after the second, no letter or digit right before the first. So `$5 or $6`, `US$5` and
+`$HOME/$USER` are text. The letters are ASCII's alone: a script written without spaces has its math between its own. A
+backtick before the closing dollars leaves them text, since a code span may start there and the `$HOME` in one is no
+math; `` $`…`$ `` is for TeX where the rule would not take it, as in `` $`n`$th ``. What is left is `$5 or 6$`, and `${a}/${b}`
+outside a code span: a backslash before a dollar keeps it text.
 Displayed math is no block: a line in it that starts a list or underlines a heading does so, as in a code span over
 lines, and the fenced block is there for that.
 

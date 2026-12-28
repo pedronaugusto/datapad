@@ -113,8 +113,9 @@ tables, task list items, strikethrough, extended autolinks and the tagfilter, ea
   indented by four columns. A `footnote_reference` has the footnote's number, and the `footnote` nodes come after
   everything else, in the order they are first named, wherever they are written; one nothing names is not given, and
   `Document.footnotes` lists them all. The HTML writer puts them in a section at the end, linked both ways.
-- `math`: `$x$`, `` $`x`$ `` and, displayed, `$$x$$` are `math` events with the TeX as written. `$5 and $6` is money: a
-  single `$` has no space right inside it and no digit after its second. The HTML writer puts the TeX, escaped, in a
+- `math`: `$x$`, `` $`x`$ `` and, displayed, `$$x$$` are `math` events with the TeX as written. `$5 and $6` is money and
+  `$HOME/$USER` a path: a single `$` has no space right inside it, and no letter or digit right before the first or after
+  the second; `` $`n`$th `` is math where that rule is in the way. The HTML writer puts the TeX, escaped, in a
   `<span class="math math-inline">` or `math-display`, for a script of the page's to set; it is a stranger's TeX there, so
   set it with that library's own safe mode.
 

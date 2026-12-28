@@ -427,8 +427,8 @@ test "math is TeX: no Markdown is read in it, and it is given a line at a time" 
     );
 }
 
-test "no math: money, an escaped dollar, a dollar in code, one never closed, the flag off" {
-    for ([_][]const u8{ "It is $5, not $6.\n", "\\$a$\n", "$a\\$\n", "from $HOME to `$HOME`\n", "$$a\n\nb$$\n", "$$$a$$$\n" }) |text| {
+test "no math: money, a shell's variables, an escaped dollar, a dollar in code, one never closed, the flag off" {
+    for ([_][]const u8{ "It is $5, not $6.\n", "US$5, CA$6, 7$ and 8$\n", "$HOME/$USER, $PATH:$HOME\n", "\\$a$\n", "$a\\$\n", "from $HOME to `$HOME`\n", "$$a\n\nb$$\n", "$$$a$$$\n" }) |text| {
         var document = try Document.parse(testing.allocator, text, math);
         defer document.deinit();
         var events = try Events.init(testing.allocator, &document);

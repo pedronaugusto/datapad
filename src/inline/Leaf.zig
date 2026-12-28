@@ -604,7 +604,7 @@ const Parser = struct {
         const start = p.pos;
         var after = start;
         while (after < s.len and s[after] == '$') : (p.work.* += 1) after += 1;
-        if (math.at(s, after - start, after, p.work)) |m| {
+        if (math.at(s, start, after, p.work)) |m| {
             _ = p.add(start, m.after, if (after - start == 2) .math_display else .math, @intCast(m.start), @intCast(m.end));
         } else {
             p.pos = after;
