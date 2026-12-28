@@ -195,7 +195,7 @@ pub fn fragment(document: *const Document, link: Link) ?Link {
     };
     if (hash == written.len) return null;
     var rest = link;
-    rest.destination = .init(link.destination.start.raw() + @as(u32, @intCast(hash)), link.destination.end.raw());
+    rest.destination = link.destination.past(@intCast(hash));
     return rest;
 }
 

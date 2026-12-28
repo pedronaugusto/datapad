@@ -522,6 +522,32 @@ pub const Page = struct {
             .emphasis => try page.openTag("<em", tag, ">"),
             .strong => try page.openTag("<strong", tag, ">"),
             .strikethrough => try page.openTag("<del", tag, ">"),
+            .table, .table_head, .table_row, .table_cell => try page.openTable(n, tag),
+            .link => |l| {
+                try page.put("<a href=\"");
+                const own = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
+                if (own) |rest| {
+                    try page.put("#");
+                    try escapeHref(page.w, page.options.id_prefix);
+                    try resolve.destination(page.w, page.events.document, rest, escapeHref);
+                } else try page.destination(l, tag);
+                try page.put("\"");
+                try page.title(l, tag);
+                try page.openTag("", tag, ">");
+            },
+            .image => |l| {
+                try page.put("<img src=\"");
+                try page.destination(l, tag);
+                try page.put("\" alt=\"");
+                page.image = tag.*;
+                page.plain = 1;
+            },
+        }
+    }
+
+    /// Opens a table or a part of one.
+    fn openTable(page: *Page, n: Events.Node, tag: *const Tag) Writer.Error!void {
+        switch (n) {
             .table => {
                 try page.cr();
                 try page.openTag("<table", tag, ">\n");
@@ -549,25 +575,7 @@ pub const Page = struct {
                 try page.openTag("", tag, ">");
                 page.in_cell = true;
             },
-            .link => |l| {
-                try page.put("<a href=\"");
-                const own = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
-                if (own) |rest| {
-                    try page.put("#");
-                    try escapeHref(page.w, page.options.id_prefix);
-                    try resolve.destination(page.w, page.events.document, rest, escapeHref);
-                } else try page.destination(l, tag);
-                try page.put("\"");
-                try page.title(l, tag);
-                try page.openTag("", tag, ">");
-            },
-            .image => |l| {
-                try page.put("<img src=\"");
-                try page.destination(l, tag);
-                try page.put("\" alt=\"");
-                page.image = tag.*;
-                page.plain = 1;
-            },
+            else => aegis.assert.never("a table's part is one of these"),
         }
     }
 

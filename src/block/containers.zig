@@ -616,7 +616,7 @@ const Pass = struct {
         const from = p.line_start + at;
         const block = p.tip().block;
         try p.footnotes.append(p.gpa, .{
-            .label = .init(from + "[^".len, from + @as(u32, @intCast(start.len))),
+            .label = .init(from + @as(u32, "[^".len), from + @as(u32, @intCast(start.len))),
             .block = block,
             .end = block + 1,
             .key = try p.keyed(start["[^".len..]),
@@ -866,7 +866,8 @@ const Pass = struct {
         if (block != quote.block + 1 or b.line_count == 0) return;
         const q = &p.blocks.items[quote.block];
         const line = p.lines.items[b.first_line];
-        for (p.text[q.span.start.raw() + 1 .. line.start]) |c| {
+        const before: Span = .init(q.span.start.raw(), line.start);
+        for (before.past(">".len).of(p.text)) |c| {
             p.work += 1;
             if (!chars.isSpaceOrTab(c)) return;
         }

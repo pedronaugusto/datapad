@@ -23,8 +23,16 @@ pub fn len(s: Span) Offset {
     return s.end.sub(s.start) catch aegis.assert.never("a span ends at or after its start");
 }
 
+/// What is left of it past its first `count` bytes, of which it has as many.
+pub fn past(s: Span, count: u32) Span {
+    const start = s.start.add(.fromRaw(count)) catch aegis.assert.never("a span's start lies within its text");
+    return .init(start.raw(), s.end.raw());
+}
+
 test "a span is the bytes between its offsets" {
     const s: Span = .init(2, 5);
     try @import("std").testing.expectEqualStrings("cde", s.of("abcdefg"));
     try @import("std").testing.expectEqual(3, s.len().raw());
+    try @import("std").testing.expectEqualStrings("e", s.past(2).of("abcdefg"));
+    try @import("std").testing.expectEqual(0, s.past(3).len().raw());
 }

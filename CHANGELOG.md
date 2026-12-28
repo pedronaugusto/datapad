@@ -31,6 +31,7 @@ follow [Semantic Versioning](https://semver.org/).
 - `Extensions.math`: `$…$`, `$$…$$` and `` $`…`$ `` are math, given as `math` events with the TeX as written, and written
   escaped in a `<span>` with a class.
 - `Extensions.github`: GFM's extensions, heading ids, alerts, footnotes and math.
+- `Span.past`: what is left of a span past its first bytes.
 
 ### Changed
 
