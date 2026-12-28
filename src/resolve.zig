@@ -171,12 +171,13 @@ pub fn destination(w: *Writer, document: *const Document, link: Link, comptime e
 }
 
 /// `link` from past the `#` that what its destination means starts with, however that is spelled:
-/// a link to a place in its own page. Null for any other, and for a `#` alone, the page's top.
+/// a link to a place in its own page. Null for any other, an address that starts with `#`
+/// included, and for a `#` alone, the page's top.
 pub fn fragment(document: *const Document, link: Link) ?Link {
     const written = link.destination.of(document.text());
     if (written.len == 0) return null;
     const hash: usize = switch (written[0]) {
-        '#' => 1,
+        '#' => if (link.kind == .email) return null else 1,
         '\\', '&' => switch (link.kind) {
             .inline_, .reference, .collapsed, .shortcut => if (written[0] == '\\') escape: {
                 if (written.len < 2 or written[1] != '#') return null;

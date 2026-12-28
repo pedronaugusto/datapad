@@ -84,6 +84,8 @@ test "an id starts with the page's prefix, and a link to a heading leads to it h
         \\<p><a href="#user-content-location">a</a> <a href="#user-content-location">b</a> <a href="#user-content-x&amp;y">c</a> <a href="/p#location">d</a> <a href="#">e</a> <img src="#g" alt="f" /> <a href="#user-content-location" title="t">h</a></p>
         \\
     );
+    // An address may start with a `#`, and is a place in no page.
+    try expectHtml("<#a@b.c>\n", .{ .parse = ids }, "<p><a href=\"mailto:#a@b.c\">#a@b.c</a></p>\n");
     try expectHtml("# a\n\n[a](#a)\n", .{ .parse = ids, .html = .{ .id_prefix = "\"><b" } }, "<h1 id=\"&quot;&gt;&lt;ba\">a</h1>\n<p><a href=\"#%22%3E%3Cba\">a</a></p>\n");
 }
 
