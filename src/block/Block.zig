@@ -12,6 +12,8 @@ pub const Kind = enum(u8) {
     alert,
     list,
     item,
+    /// A footnote's definition, `[^label]:` and what it holds.
+    footnote,
     paragraph,
     heading,
     thematic_break,
@@ -32,7 +34,8 @@ pub const Level = aegis.int.Ranged(u8, 1, 6);
 pub const HtmlKind = aegis.int.Ranged(u8, 1, 7);
 
 kind: Kind,
-/// How many containers (block quotes, alerts, lists, list items) hold it.
+/// How many containers (block quotes, alerts, lists, list items,
+/// footnotes) hold it.
 depth: u16,
 /// From its first marker to its last byte: a block quote's first `>`, a
 /// list's or an item's first marker, a fence, a heading's `#`, a
@@ -56,6 +59,8 @@ pub const Data = union(enum) {
     /// An alert's kind, and the `[!NOTE]` that says it, no part of any block
     /// the alert holds.
     alert: struct { kind: Alert, marker: Span },
+    /// Which of the document's footnotes it defines (`Document.footnotes`).
+    footnote: u32,
     /// A table's columns: its delimiter row's cells.
     table: u32,
     /// Front matter's language.

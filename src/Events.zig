@@ -1,7 +1,8 @@
 //! The pull iterator: a document's blocks in order, each container entered
 //! and exited around what it holds, each leaf's content between its enter
 //! and exit (a paragraph's and a heading's inlines, a code block's, an HTML
-//! block's and front matter's lines).
+//! block's and front matter's lines). Footnotes come after everything else, in
+//! the order the text first names them, and not where they are written.
 //!
 //! It runs in memory sized once from the document (`memory`): the stack of
 //! containers open, a table's alignments, and one leaf's inline pass sized
@@ -19,6 +20,7 @@ const Block = @import("block/Block.zig");
 const event = @import("event.zig");
 const Leaf = @import("inline.zig").Leaf;
 const Ids = @import("Ids.zig");
+const Footnotes = @import("Footnotes.zig");
 const leaves = @import("block.zig").leaves;
 const resolve = @import("resolve.zig");
 
@@ -60,6 +62,10 @@ expansion: Leaf.Expansion,
 /// is in.
 ids: Ids,
 heading: ?[]const u8 = null,
+/// The footnotes named so far, and whether the text is given and they are
+/// being.
+footnotes: Footnotes,
+in_footnotes: bool = false,
 /// Where the expansion limit was met, once it was.
 refused: ?Limits.Diagnostics = null,
 /// The steps the inline pass has taken so far.
@@ -74,8 +80,9 @@ pub const TablePart = enum { head_enter, row_enter, cell_enter, cell_inlines, ce
 
 /// What is open at once: the containers, by block index, as deep as the
 /// document nests, and a table's alignments, as many as the widest has
-/// columns. With them, what is kept of the whole stream: the headings' ids.
-const Open = aegis.parts.Block(struct { stack: []u32, alignments: []event.Alignment, ids: Ids.Parts });
+/// columns. With them, what is kept of the whole stream: the headings' ids and
+/// the footnotes' numbers.
+const Open = aegis.parts.Block(struct { stack: []u32, alignments: []event.Alignment, ids: Ids.Parts, footnotes: Footnotes.Parts });
 
 fn counts(document: *const Document) Open.Counts {
     var depth: usize = 0;
@@ -93,13 +100,19 @@ fn counts(document: *const Document) Open.Counts {
             id_bytes +|= Ids.room(written);
         }
     }
-    return .{ .stack = depth + 1, .alignments = columns, .ids = .{ .bytes = id_bytes, .entries = ids, .branches = ids } };
+    const definitions = document.footnotes().len;
+    return .{
+        .stack = depth + 1,
+        .alignments = columns,
+        .ids = .{ .bytes = id_bytes, .entries = ids, .branches = ids },
+        .footnotes = .{ .numbers = definitions, .named = definitions },
+    };
 }
 
 /// The bytes `initBuffer` needs for `document`: the container stack, the
 /// widest table's alignments, the headings' ids where they have them (twice
-/// their text and under 64 bytes for each) and a leaf's inline pass. That is some KiB, a
-/// byte for each of the longest paragraph's, heading's or table row's, and
+/// their text and under 64 bytes for each), 12 bytes for each footnote and a
+/// leaf's inline pass. That is some KiB, a byte for each of the longest paragraph's, heading's or table row's, and
 /// what the marks of the one with the most of each can make (`*`, `[`, a
 /// backtick and the like, counted by the block pass): near the text's length
 /// for prose, and past the few KiB never over 128 bytes for each byte of the
@@ -140,6 +153,7 @@ pub fn initBuffer(document: *const Document, buffer: []u8) Events {
         .inlines = Leaf.Memory.plan(Leaf.counts(document.tables.marks)).fit(rest) catch aegis.assert.never("memory(document) holds the leaves"),
         .expansion = .{ .limit = document.limits.expansion.raw() },
         .ids = .{ .parts = open.ids },
+        .footnotes = .init(open.footnotes),
     };
 }
 
@@ -225,6 +239,27 @@ pub fn headingId(e: *const Events) ?[]const u8 {
     return e.heading;
 }
 
+/// How many references to footnote `number` were given so far, those in an
+/// image's text left out: at the footnote's exit, how many places before its
+/// end lead to it. 0 for a number no footnote has.
+pub fn footnoteUses(e: *const Events, number: u32) u32 {
+    return e.footnotes.uses(number);
+}
+
+/// The next event of the leaf being read, a footnote's reference numbered.
+fn nextInline(e: *Events) error{ExpansionTooLarge}!?Event {
+    var ev = (try e.leaf.next()) orelse return null;
+    switch (ev.kind) {
+        .footnote_reference => |*r| {
+            const place = e.footnotes.name(r.definition, r.use != 0);
+            r.number = place.number;
+            r.use = place.use;
+        },
+        else => {},
+    }
+    return ev;
+}
+
 /// The id of the heading whose leaf was just read, made of its events, read
 /// ahead in a copy: `next` gives them again.
 fn makeId(e: *Events) ?[]const u8 {
@@ -260,7 +295,7 @@ fn makeId(e: *Events) ?[]const u8 {
     return ids.end(&e.inline_work);
 }
 
-fn nodeOf(b: Block) Node {
+fn nodeOf(e: *const Events, b: Block) Node {
     return switch (b.kind) {
         .block_quote => .block_quote,
         .alert => switch (b.data) {
@@ -272,6 +307,10 @@ fn nodeOf(b: Block) Node {
             else => aegis.assert.never("a list's record holds its list"),
         },
         .item => .item,
+        .footnote => switch (b.data) {
+            .footnote => |definition| .{ .footnote = .{ .number = e.footnotes.numberOf(definition), .definition = definition } },
+            else => aegis.assert.never("a footnote's record holds its definition"),
+        },
         .paragraph => .paragraph,
         .heading => switch (b.data) {
             .heading => |h| .{ .heading = .{ .level = h.level, .setext = h.setext } },
@@ -352,7 +391,7 @@ fn tableStep(e: *Events) error{ExpansionTooLarge}!Event {
             return .{ .span = e.cell_span, .kind = .{ .enter = e.cell } };
         },
         .cell_inlines => {
-            if (try e.leaf.next()) |ev| return ev;
+            if (try e.nextInline()) |ev| return ev;
             e.leaf.part_count = 0;
             e.part = .cell_exit;
         },
@@ -384,7 +423,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
     const blocks = e.document.blocks();
     while (true) switch (e.state) {
         .inlines => {
-            if (try e.leaf.next()) |ev| return ev;
+            if (try e.nextInline()) |ev| return ev;
             e.state = .exit_leaf;
         },
         .lines => {
@@ -410,7 +449,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
             // A leaf's links are refused once it is left.
             e.leaf.part_count = 0;
             const b = blocks[e.current];
-            return .{ .span = b.span, .kind = .{ .exit = nodeOf(b) } };
+            return .{ .span = b.span, .kind = .{ .exit = e.nodeOf(b) } };
         },
         .blocks => {
             e.heading = null;
@@ -418,10 +457,19 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                 const open = blocks[e.stack[e.depth - 1]];
                 if (e.block >= blocks.len or open.depth >= blocks[e.block].depth) {
                     e.depth -= 1;
-                    return .{ .span = open.span, .kind = .{ .exit = nodeOf(open) } };
+                    return .{ .span = open.span, .kind = .{ .exit = e.nodeOf(open) } };
                 }
             }
-            if (e.block >= blocks.len) return null;
+            if (e.depth == 0 and (e.in_footnotes or e.block >= blocks.len)) {
+                // The text is given: the footnotes it named, and those they name.
+                e.in_footnotes = true;
+                const definition = e.footnotes.next() orelse return null;
+                const at = e.document.footnotes()[definition].block;
+                e.stack[0] = at;
+                e.depth = 1;
+                e.block = at + 1;
+                return .{ .span = blocks[at].span, .kind = .{ .enter = e.nodeOf(blocks[at]) } };
+            }
             const at = e.block;
             e.block += 1;
             const b = blocks[at];
@@ -429,6 +477,11 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                 .block_quote, .alert, .list, .item => {
                     e.stack[e.depth] = at;
                     e.depth += 1;
+                },
+                .footnote => {
+                    // Given after the text, if it is named.
+                    e.block = e.document.footnotes()[b.data.footnote].end;
+                    continue;
                 },
                 .thematic_break => return .{ .span = b.span, .kind = .rule },
                 .paragraph, .heading => {
@@ -453,7 +506,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                     e.state = .lines;
                 },
             }
-            return .{ .span = b.span, .kind = .{ .enter = nodeOf(b) } };
+            return .{ .span = b.span, .kind = .{ .enter = e.nodeOf(b) } };
         },
     };
 }

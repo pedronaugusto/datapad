@@ -1,4 +1,4 @@
-//! What GitHub reads past GFM's spec: heading ids and alerts. The events, the HTML, and
+//! What GitHub reads past GFM's spec: heading ids, alerts and footnotes. The events, the HTML, and
 //! what a stranger's text may not do with them: name an element of the page
 //! around it, or give two elements one name.
 const std = @import("std");
@@ -207,6 +207,188 @@ test "an alert's HTML is GitHub's, but its icon" {
     );
 }
 
+const notes: Document.Options = .{ .extensions = .{ .footnotes = true } };
+
+test "a footnote's definition: what follows it, lazy or four columns in, ended by what is neither" {
+    try blocks.expect("[^a]: b\nlazy\n\n    c\n\nd\n", notes,
+        \\footnote `a`
+        \\  para
+        \\    |b
+        \\    |lazy
+        \\  para
+        \\    |c
+        \\para
+        \\  |d
+        \\
+    );
+    // It ends a paragraph, holds any block and a footnote too, and its first line is never indented code.
+    try blocks.expect("a\n[^b]: - c\n\n    [^d]:      e\n[^f]:\n", notes,
+        \\para
+        \\  |a
+        \\footnote `b`
+        \\  list - tight
+        \\    item
+        \\      para
+        \\        |c
+        \\  footnote `d`
+        \\    para
+        \\      |e
+        \\footnote `f`
+        \\
+    );
+    // One in a quote ends with it.
+    try blocks.expect("> [^a]: b\n\nc\n", notes,
+        \\quote
+        \\  footnote `a`
+        \\    para
+        \\      |b
+        \\para
+        \\  |c
+        \\
+    );
+    // No label, and one with a space or a bracket in it, define none: the second is a link's definition.
+    try blocks.expect("[^]: a b\n\n[^b c]: /u\n\n[^d[]: e\n\n[^f] : g\n", notes,
+        \\para
+        \\  |[^]: a b
+        \\para
+        \\  |[^d[]: e
+        \\para
+        \\  |[^f] : g
+        \\
+    );
+    // Off, it is a link's definition as any other.
+    try blocks.expect("[^a]: /u\n", .{}, "");
+}
+
+test "footnotes come after the text, in the order they are named, one named by another after it, one unnamed never" {
+    try dump.expect("[^b] [^A]\n\n[^a]: x [^c]\n[^b]: y\n[^c]: z [^a] [^c]\n[^d]: never\n[^a]: again\n\nend\n", notes,
+        \\<para
+        \\  footnote 1 use 1 "b"
+        \\  " "
+        \\  footnote 2 use 1 "A"
+        \\>para
+        \\<para
+        \\  "end"
+        \\>para
+        \\<footnote 1
+        \\  <para
+        \\    "y"
+        \\  >para
+        \\>footnote 1
+        \\<footnote 2
+        \\  <para
+        \\    "x "
+        \\    footnote 3 use 1 "c"
+        \\  >para
+        \\>footnote 2
+        \\<footnote 3
+        \\  <para
+        \\    "z "
+        \\    footnote 2 use 2 "a"
+        \\    " "
+        \\    footnote 3 use 2 "c"
+        \\  >para
+        \\>footnote 3
+        \\
+    );
+}
+
+test "a footnote's reference: a label some footnote has, after links, in no link's text" {
+    const definition = "\n\n[^a*b*]: x\n";
+    const cases = [_]struct { []const u8, []const u8 }{
+        // What the label would read as is its letters; an exclamation mark before it is text.
+        .{ "*c* [^a*b*] d*", "<p><em>c</em> 1 d*</p>\n" },
+        .{ "wow![^a*b*]", "<p>wow!1</p>\n" },
+        .{ "[^a*b*][^a*b*]", "<p>11</p>\n" },
+        .{ "[^no] [^] [^ a*b*] \\[^a*b*]", "<p>[^no] [^] [^ a<em>b</em>] [^a<em>b</em>]</p>\n" },
+        .{ "`[^a*b*]`", "<p><code>[^a*b*]</code></p>\n" },
+        // A link's text first, as cmark-gfm has it; none holds a footnote's reference.
+        .{ "[^a*b*](/u)", "<p><a href=\"/u\">^a<em>b</em></a></p>\n" },
+        .{ "[c [^a*b*]](/u)", "<p>[c 1](/u)</p>\n" },
+        .{ "![c [^a*b*]](/u)", "<p><img src=\"/u\" alt=\"c \" /></p>\n" },
+    };
+    for (cases) |c| {
+        const text = try std.mem.concat(testing.allocator, u8, &.{ c[0], definition });
+        defer testing.allocator.free(text);
+        var document = try Document.parse(testing.allocator, text, notes);
+        defer document.deinit();
+        var events = try Events.init(testing.allocator, &document);
+        defer events.deinit();
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        var page: html.Page = .init(&out.writer, &events, .{});
+        // The text alone, each reference its number.
+        while (try events.next()) |e| switch (e.kind) {
+            .footnote_reference => |f| {
+                try testing.expectEqualStrings("a*b*", f.label.of(text));
+                try testing.expectEqual(page.plain != 0, f.use == 0);
+                if (page.plain == 0) try out.writer.print("{d}", .{f.number});
+            },
+            .enter => |n| if (n == .footnote) break else try page.event(e),
+            else => try page.event(e),
+        };
+        try testing.expectEqualStrings(c[1], out.written());
+    }
+}
+
+test "footnotes in HTML: a section after the text, each linked both ways" {
+    try expectHtml("Here[^1] and [^note].\n\n[^note]: *Second*.\n\n    More.\n[^1]: First.\n", .{ .parse = notes },
+        \\<p>Here<sup class="footnote-ref"><a href="#user-content-fn:1" id="user-content-fnref:1" data-footnote-ref>1</a></sup> and <sup class="footnote-ref"><a href="#user-content-fn:2" id="user-content-fnref:2" data-footnote-ref>2</a></sup>.</p>
+        \\<section class="footnotes" data-footnotes>
+        \\<ol>
+        \\<li id="user-content-fn:1">
+        \\<p>First. <a href="#user-content-fnref:1" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1">↩</a></p>
+        \\</li>
+        \\<li id="user-content-fn:2">
+        \\<p><em>Second</em>.</p>
+        \\<p>More. <a href="#user-content-fnref:2" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="2" aria-label="Back to reference 2">↩</a></p>
+        \\</li>
+        \\</ol>
+        \\</section>
+        \\
+    );
+    // Named twice, ending in no paragraph; and named only in an image's text, with nothing to lead back to.
+    try expectHtml("a[^a][^a] ![b[^b]](/u)\n\n[^a]:\n    # h\n[^b]: c\n", .{ .parse = notes, .html = .{ .id_prefix = "" } },
+        \\<p>a<sup class="footnote-ref"><a href="#fn:1" id="fnref:1" data-footnote-ref>1</a></sup><sup class="footnote-ref"><a href="#fn:1" id="fnref:1:2" data-footnote-ref>1</a></sup> <img src="/u" alt="b" /></p>
+        \\<section class="footnotes" data-footnotes>
+        \\<ol>
+        \\<li id="fn:1">
+        \\<h1>h</h1>
+        \\<a href="#fnref:1" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1">↩</a> <a href="#fnref:1:2" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="1-2" aria-label="Back to reference 1-2">↩<sup class="footnote-ref">2</sup></a>
+        \\</li>
+        \\<li id="fn:2">
+        \\<p>c</p>
+        \\</li>
+        \\</ol>
+        \\</section>
+        \\
+    );
+}
+
+test "no heading takes a footnote's id, and no label reaches one" {
+    const both: Document.Options = .{ .extensions = .{ .footnotes = true, .heading_ids = true } };
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try html.render(testing.allocator, &out.writer, "# fn:1\n\n# fnref:1 [^\"><b>]\n\n[^\"><b>]: a\n", .{ .parse = both, .html = .{ .id_prefix = "" } });
+    const page = out.written();
+    for ([_][]const u8{ "id=\"fn1\"", "id=\"fnref1-\"", "id=\"fn:1\"", "id=\"fnref:1\"" }) |id| try testing.expectEqual(1, std.mem.count(u8, page, id));
+    try testing.expect(std.mem.find(u8, page, "<b>") == null);
+}
+
+test "a document's footnotes: each definition with its place, whether it is named or not" {
+    const text = "[^a]: b\n\n    c\n\n[^A]: d\n";
+    var document = try Document.parse(testing.allocator, text, notes);
+    defer document.deinit();
+    const all = document.footnotes();
+    try testing.expectEqual(2, all.len);
+    try testing.expectEqualStrings("a", all[0].label.of(text));
+    try testing.expectEqualStrings("A", all[1].label.of(text));
+    try testing.expectEqualStrings("[^a]: b\n\n    c", document.blocks()[all[0].block].span.of(text));
+    try testing.expectEqual(3, all[0].end);
+    try testing.expectEqual(0, document.findFootnote("a").?);
+    try testing.expectEqual(null, document.findFootnote("A"));
+}
+
 test "rendering frees everything at every failing allocation" {
-    try expectFreed("# a\n\n# a\n\n[x](#a)\n\n> [!NOTE]\n> b\n\n> [!NOTE]\n", .github);
+    try expectFreed("# a\n\n# a\n\n[x](#a)[^1]\n\n> [!NOTE]\n> b\n\n> [!NOTE]\n\n[^1]: c [^2]\n[^2]: d\n", .github);
 }

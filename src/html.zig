@@ -135,13 +135,18 @@ pub const Page = struct {
     in_code_block: bool = false,
     in_html_block: bool = false,
     in_front_matter: bool = false,
+    /// The section the footnotes are in was opened.
+    in_footnotes: bool = false,
+    /// A footnote's paragraph whose `</p>` is held back: the links back to the
+    /// text go in it where it is the footnote's last block.
+    held: bool = false,
     /// In a GFM table: its head, whether its body was opened, a cell.
     in_head: bool = false,
     in_body: bool = false,
     in_cell: bool = false,
 
     /// What is open, as far as what it holds is written by it.
-    pub const Container = enum(u8) { quote, list, tight_list, item };
+    pub const Container = enum(u8) { quote, list, tight_list, item, footnote };
 
     /// What the pieces being joined are of.
     pub const Joined = enum { code, html };
@@ -169,6 +174,7 @@ pub const Page = struct {
     /// Writes `bytes` as text, escaped, where the page is: in a paragraph, a
     /// code block, an image's alternative text.
     pub fn text(page: *Page, bytes: []const u8) Writer.Error!void {
+        try page.release();
         try page.endJoin();
         try page.escaped(bytes);
     }
@@ -177,14 +183,28 @@ pub const Page = struct {
     /// it is checked, escaped or left out. In an image's alternative text,
     /// which holds none, it is written as text.
     pub fn html(page: *Page, bytes: []const u8) Writer.Error!void {
+        try page.release();
         try page.endJoin();
         if (page.plain != 0) return page.escaped(bytes);
         try page.put(bytes);
     }
 
-    /// Ends the page, once every event is given. It does not flush `w`.
+    /// Ends the page, once every event is given: the footnotes' section is
+    /// closed. It does not flush `w`.
     pub fn finish(page: *Page) Writer.Error!void {
+        try page.release();
         try page.endJoin();
+        if (!page.in_footnotes) return;
+        page.in_footnotes = false;
+        try page.cr();
+        try page.put("</ol>\n</section>\n");
+    }
+
+    /// Writes the end of a footnote's paragraph that is not its last block.
+    fn release(page: *Page) Writer.Error!void {
+        if (!page.held) return;
+        page.held = false;
+        try page.put("</p>\n");
     }
 
     fn put(page: *Page, bytes: []const u8) Writer.Error!void {
@@ -256,12 +276,17 @@ pub const Page = struct {
         page.depth -= 1;
     }
 
+    fn inFootnote(page: *const Page) bool {
+        return page.depth != 0 and page.containers[page.depth - 1] == .footnote;
+    }
+
     /// Whether a paragraph here is in an item of a tight list.
     fn inTightItem(page: *const Page) bool {
         return page.depth >= 2 and page.containers[page.depth - 1] == .item and page.containers[page.depth - 2] == .tight_list;
     }
 
     fn give(page: *Page, e: Events.Event, tag: *const Tag) Writer.Error!void {
+        if (e.kind != .exit or e.kind.exit != .footnote) try page.release();
         // Front matter is the page's data, not its text: the writer leaves it out.
         if (page.in_front_matter or (e.kind == .enter and e.kind.enter == .front_matter)) {
             page.in_front_matter = !(e.kind == .exit and e.kind.exit == .front_matter);
@@ -319,6 +344,15 @@ pub const Page = struct {
                 page.joining = e.span;
                 page.joined = .html;
             },
+            .footnote_reference => |f| if (page.plain == 0) {
+                var buffer: [name_room]u8 = undefined;
+                try page.put("<sup class=\"footnote-ref\"><a");
+                try page.fragment(footnoteName(&buffer, f.number, 0));
+                if (f.use != 0) try page.ownId(footnoteName(&buffer, f.number, f.use));
+                try page.put(" data-footnote-ref>");
+                try page.w.print("{d}", .{f.number});
+                try page.put("</a></sup>");
+            },
             .soft_break => if (page.plain != 0) try page.escaped(" ") else switch (page.options.soft_break) {
                 .newline => try page.put("\n"),
                 .space => try page.put(" "),
@@ -332,6 +366,42 @@ pub const Page = struct {
             // A task list item's marker, as GFM's spec writes it.
             .task => |done| if (page.plain == 0) try page.put(if (done) "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "<input disabled=\"\" type=\"checkbox\"> "),
         }
+    }
+
+    /// Writes the `id` of one of the text's elements: the page's prefix, then
+    /// `name`.
+    fn ownId(page: *Page, name: []const u8) Writer.Error!void {
+        try page.put(" id=\"");
+        try escape(page.w, page.options.id_prefix);
+        try escape(page.w, name);
+        try page.put("\"");
+    }
+
+    /// Writes the `href` that leads to the element `ownId` names `name`.
+    fn fragment(page: *Page, name: []const u8) Writer.Error!void {
+        try page.put(" href=\"#");
+        try escapeHref(page.w, page.options.id_prefix);
+        try escapeHref(page.w, name);
+        try page.put("\"");
+    }
+
+    /// Writes a link from footnote `number` to each place that named it, as
+    /// cmark-gfm does. Whether there is one.
+    fn backReferences(page: *Page, number: u32) Writer.Error!bool {
+        const uses = page.events.footnoteUses(number);
+        var use: u32 = 0;
+        while (use < uses) {
+            use += 1;
+            var buffer: [name_room]u8 = undefined;
+            var place: [name_room]u8 = undefined;
+            const at = (if (use == 1) std.mem.print(&place, "{d}", .{number}) else std.mem.print(&place, "{d}-{d}", .{ number, use })) catch aegis.assert.never("two numbers fit a name's room");
+            try page.put(if (use == 1) "<a" else " <a");
+            try page.fragment(footnoteName(&buffer, number, use));
+            try page.w.print(" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"{s}\" aria-label=\"Back to reference {s}\">\u{21A9}", .{ at, at });
+            if (use != 1) try page.w.print("<sup class=\"footnote-ref\">{d}</sup>", .{use});
+            try page.put("</a>");
+        }
+        return uses != 0;
     }
 
     /// Writes the caller's `id` and attributes, in a tag not ended yet.
@@ -398,6 +468,16 @@ pub const Page = struct {
                 try page.openTag("<li", tag, ">");
                 page.push(.item);
             },
+            .footnote => |f| {
+                try page.cr();
+                if (!page.in_footnotes) try page.put("<section class=\"footnotes\" data-footnotes>\n<ol>\n");
+                page.in_footnotes = true;
+                var buffer: [name_room]u8 = undefined;
+                try page.put("<li");
+                if (tag.id == null) try page.ownId(footnoteName(&buffer, f.number, 0));
+                try page.openTag("", tag, ">\n");
+                page.push(.footnote);
+            },
             .paragraph => if (!page.inTightItem()) {
                 try page.cr();
                 try page.openTag("<p", tag, ">");
@@ -405,12 +485,7 @@ pub const Page = struct {
             .heading => |h| {
                 try page.cr();
                 try page.w.print("<h{d}", .{h.level.widen(u8)});
-                if (tag.id == null) if (page.events.headingId()) |id| {
-                    try page.put(" id=\"");
-                    try escape(page.w, page.options.id_prefix);
-                    try escape(page.w, id);
-                    try page.put("\"");
-                };
+                if (tag.id == null) if (page.events.headingId()) |id| try page.ownId(id);
                 try page.openTag("", tag, ">");
             },
             .code_block => |c| {
@@ -463,8 +538,8 @@ pub const Page = struct {
             },
             .link => |l| {
                 try page.put("<a href=\"");
-                const fragment = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
-                if (fragment) |rest| {
+                const own = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
+                if (own) |rest| {
                     try page.put("#");
                     try escapeHref(page.w, page.options.id_prefix);
                     try resolve.destination(page.w, page.events.document, rest, escapeHref);
@@ -514,7 +589,21 @@ pub const Page = struct {
                 page.pop();
                 try page.put("</li>\n");
             },
-            .paragraph => if (!page.inTightItem()) try page.put("</p>\n"),
+            .footnote => |f| {
+                page.pop();
+                if (page.held) {
+                    if (page.events.footnoteUses(f.number) != 0) try page.put(" ");
+                    _ = try page.backReferences(f.number);
+                    try page.release();
+                } else {
+                    try page.cr();
+                    if (try page.backReferences(f.number)) try page.put("\n");
+                }
+                try page.put("</li>\n");
+            },
+            .paragraph => if (page.inFootnote()) {
+                page.held = true;
+            } else if (!page.inTightItem()) try page.put("</p>\n"),
             .heading => |h| {
                 try page.w.print("</h{d}", .{h.level.widen(u8)});
                 try page.put(">\n");
@@ -585,6 +674,20 @@ pub const Page = struct {
         try resolve.destination(page.w, document, link, escapeHref);
     }
 };
+
+/// The bytes `footnoteName` writes at most.
+const name_room = "fnref:4294967295:4294967295".len;
+
+/// The name of footnote `number`, or of its reference `use` where that is not
+/// 0. It is made of numbers, never of the label, and has a colon, which no
+/// heading's id does: no text spells one.
+fn footnoteName(buffer: *[name_room]u8, number: u32, use: u32) []const u8 {
+    return switch (use) {
+        0 => std.mem.print(buffer, "fn:{d}", .{number}),
+        1 => std.mem.print(buffer, "fnref:{d}", .{number}),
+        else => std.mem.print(buffer, "fnref:{d}:{d}", .{ number, use }),
+    } catch aegis.assert.never("a name's room holds two numbers");
+}
 
 fn isAttributeName(name: []const u8) bool {
     for (name) |c| switch (c) {

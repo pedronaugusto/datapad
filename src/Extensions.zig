@@ -23,12 +23,14 @@ pub const Extensions = packed struct {
     /// GitHub: a block quote that starts with `[!NOTE]`, or another of its
     /// kinds, on a line of its own is an alert.
     alerts: bool = false,
+    /// GitHub: `[^label]` names a footnote, which `[^label]: text` defines.
+    footnotes: bool = false,
 
     /// CommonMark, and nothing past it.
     pub const commonmark: Extensions = .{};
     /// What GFM's spec adds to CommonMark's.
     pub const gfm: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true };
-    /// `gfm`, and what GitHub reads past its spec: heading ids and
-    /// alerts.
-    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true, .alerts = true };
+    /// `gfm`, and what GitHub reads past its spec: heading ids,
+    /// alerts and footnotes.
+    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true, .alerts = true, .footnotes = true };
 };

@@ -1,7 +1,7 @@
 //! A parsed document: the text it borrows and the block pass's tables, the
 //! block table (every block in document order), the content lines of its
-//! leaves, the line table and the label table of link reference
-//! definitions.
+//! leaves, the line table and the label tables of link reference
+//! definitions and of footnotes.
 const Document = @This();
 const std = @import("std");
 const aegis = @import("aegis");
@@ -14,6 +14,7 @@ const references = pass.references;
 
 pub const Block = pass.Block;
 pub const Reference = references.Reference;
+pub const Footnote = references.Footnote;
 
 gpa: std.mem.Allocator,
 source: []const u8,
@@ -96,16 +97,34 @@ pub fn keyOf(document: *const Document, reference: Reference) []const u8 {
 /// The definition a link with the normalized label `normalized` resolves
 /// to: the first of that label.
 pub fn find(document: *const Document, normalized: []const u8) ?Reference {
-    const labels = document.tables.labels;
+    const at = document.first(Reference, document.tables.references, document.tables.labels, normalized) orelse return null;
+    return document.tables.references[at];
+}
+
+/// Every footnote's definition in document order, one no reference names and
+/// a label given twice included, where `Extensions.footnotes` read them.
+pub fn footnotes(document: *const Document) []const Footnote {
+    return document.tables.footnotes;
+}
+
+/// The footnote a reference with the normalized label `normalized` names, an
+/// index of `footnotes`: the first of that label.
+pub fn findFootnote(document: *const Document, normalized: []const u8) ?u32 {
+    return document.first(Footnote, document.tables.footnotes, document.tables.footnote_labels, normalized);
+}
+
+/// Of `records`, the index of the first whose key is `normalized`; `labels`
+/// are the first of each, ordered by key.
+fn first(document: *const Document, comptime T: type, records: []const T, labels: []const u32, normalized: []const u8) ?u32 {
     var low: usize = 0;
     var high: usize = labels.len;
     while (low < high) {
         const mid = low + (high - low) / 2;
-        const r = document.tables.references[labels[mid]];
-        switch (std.mem.order(u8, document.keyOf(r), normalized)) {
+        const key = records[labels[mid]].key;
+        switch (std.mem.order(u8, document.tables.keys[key.start..][0..key.len], normalized)) {
             .lt => low = mid + 1,
             .gt => high = mid,
-            .eq => return r,
+            .eq => return labels[mid],
         }
     }
     return null;

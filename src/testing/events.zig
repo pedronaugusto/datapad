@@ -20,6 +20,7 @@ fn node(w: *std.Io.Writer, events: *const Events, text: []const u8, n: Events.No
         .paragraph => try w.writeAll("para"),
         .block_quote => try w.writeAll("quote"),
         .alert => |a| try w.print("alert {t}", .{a.kind}),
+        .footnote => |f| try w.print("footnote {d}", .{f.number}),
         .heading => |h| try w.print("h{d}", .{h.level.widen(u8)}),
         .list => |l| if (l.ordered) try w.print("list {d}{c}", .{ l.start, l.marker }) else try w.print("list {c}", .{l.marker}),
         .item => try w.writeAll("item"),
@@ -68,6 +69,10 @@ pub fn write(w: *std.Io.Writer, events: *Events, text: []const u8) (std.Io.Write
             .html => |piece| {
                 try w.writeAll("raw ");
                 try quoted(w, piece.of(text));
+            },
+            .footnote_reference => |f| {
+                try w.print("footnote {d} use {d} ", .{ f.number, f.use });
+                try quoted(w, f.label.of(text));
             },
             .spaces => |n| try w.print("spaces {d}", .{n}),
             .task => |done| try w.print("task {}", .{done}),

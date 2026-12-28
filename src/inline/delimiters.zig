@@ -51,6 +51,12 @@ pub const Stack = struct {
         if (e.prev != none) s.entries[e.prev].next = e.next;
         if (e.next != none) s.entries[e.next].prev = e.prev else s.top = e.prev;
     }
+
+    /// Takes every delimiter above `bottom` (an entry, or `none` for the whole
+    /// stack) off it: what no match took of each is text.
+    pub fn cut(s: *Stack, bottom: u32, work: *u64) void {
+        while (s.top != bottom and s.top != none) : (work.* += 1) s.remove(s.top);
+    }
 };
 
 pub const Flanking = struct { can_open: bool, can_close: bool };
@@ -145,7 +151,7 @@ pub fn process(stack: *Stack, list: *items.List, bottom: u32, work: *u64) void {
         }
     }
     // Everything above the bottom is done with.
-    while (stack.top != bottom and stack.top != none) : (work.* += 1) stack.remove(stack.top);
+    stack.cut(bottom, work);
 }
 
 /// Takes one or two characters off the opener's run and the closer's,

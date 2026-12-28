@@ -25,6 +25,7 @@ pub fn write(w: *std.Io.Writer, document: *const Document) std.Io.Writer.Error!v
             .html => |h| try w.print("html {d}", .{h.widen(u8)}),
             .table => |n| try w.print("table {d}", .{n}),
             .alert => |a| try w.print("alert {t}", .{a.kind}),
+            .footnote => |n| try w.print("footnote `{s}`", .{document.footnotes()[n].label.of(text)}),
             .front_matter => |f| try w.print("front matter {t}", .{f}),
         }
         try w.writeByte('\n');

@@ -51,6 +51,9 @@ pub const Node = union(enum) {
     /// `[!NOTE]`, is no event: `marker` is where it is.
     alert: struct { kind: Block.Alert, marker: Span },
     heading: struct { level: Block.Level, setext: bool },
+    /// A footnote, after the text and the footnotes before it: its number, from
+    /// 1, and its definition, an index of `Document.footnotes`.
+    footnote: struct { number: u32, definition: u32 },
     list: struct { ordered: bool, start: u32, tight: bool, marker: u8 },
     item,
     /// `info` is the info string as written, empty for indented code: its
@@ -73,6 +76,19 @@ pub const Node = union(enum) {
 /// An entity or numeric character reference's code points: `second` is 0
 /// where it is one.
 pub const Reference = struct { first: u21, second: u21 = 0 };
+
+/// Where the text names a footnote.
+pub const FootnoteReference = struct {
+    /// The footnote's number, from 1 in the order they are first named.
+    number: u32,
+    /// Which of the references to it this is, from 1. An image's text is no
+    /// place to lead back to, so one there is not counted: 0.
+    use: u32,
+    /// The footnote's definition, an index of `Document.footnotes`.
+    definition: u32,
+    /// The label as written, after the `^`.
+    label: Span,
+};
 
 /// 8 bytes of span and 24 of kind (a `Node` of 20 and its tag): 32 bytes,
 /// `align(4)`, on every target and in every build mode; the check below
@@ -111,6 +127,8 @@ pub const Event = struct {
         /// an HTML block's lines each span themselves. In a table's cell each
         /// `\|` in it is a pipe.
         html: Span,
+        /// A footnote's reference, `[^label]`.
+        footnote_reference: FootnoteReference,
         soft_break,
         hard_break,
         /// A thematic break.

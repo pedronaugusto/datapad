@@ -80,11 +80,11 @@ std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> world, <a hre
 An `Event` is 32 bytes: a `Span` (two `u32` offsets, `span.of(text)` its bytes) and what it is. Containers and leaves
 are entered and exited around what they hold (`enter` and `exit` with a `Node`: paragraph, block quote, heading, list,
 item, code block, HTML block, front matter, table, table head, row and cell, emphasis, strong, strikethrough, link,
-image, alert). Between them come `text` (never across a line: a paragraph's lines arrive as text, break, text), `escape`,
-`reference` (an entity's or a numeric reference's code points), `code` (a code span's content after the spec's
-stripping), `html`, `spaces` (the columns left of a tab a container took part of, before a code or HTML block's line),
-`soft_break`, `hard_break`, `rule` and `task`. Text the spec rewrites is given as its source span and its meaning,
-never as a copy, so every event maps back to the source.
+image, alert, footnote). Between them come `text` (never across a line: a paragraph's lines arrive as text, break,
+text), `escape`, `reference` (an entity's or a numeric reference's code points), `code` (a code span's content after the
+spec's stripping), `html`, `spaces` (the columns left of a tab a container took part of, before a code or HTML block's
+line), `soft_break`, `hard_break`, `rule`, `task` and `footnote_reference`. Text the spec rewrites is given as its
+source span and its meaning, never as a copy, so every event maps back to the source.
 
 A `Link` says how it was written (inline, reference, collapsed, shortcut, autolink, email, extended, wiki) and gives
 its destination's span as written; `writeDestination` unescapes it, a table cell's `\|` too, and decodes its
@@ -109,6 +109,10 @@ tables, task list items, strikethrough, extended autolinks and the tagfilter, ea
 - `alerts`: a block quote whose first line is `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` alone, in
   any case, is an `alert` node with its kind and its marker's span; the marker is no part of what it holds. One inside
   another block, or with nothing in it, is a quote. The HTML writer gives it GitHub's classes and title, without the icon.
+- `footnotes`: `[^label]` names a footnote that `[^label]: text` defines, going on over the lines after it that are
+  indented by four columns. A `footnote_reference` has the footnote's number, and the `footnote` nodes come after
+  everything else, in the order they are first named, wherever they are written; one nothing names is not given, and
+  `Document.footnotes` lists them all. The HTML writer puts them in a section at the end, linked both ways.
 
 Two more are off unless asked for:
 
@@ -158,7 +162,7 @@ heading. Two texts on one page take a prefix each; a text you trust can take non
 
 ## Scope
 
-Out: footnotes, definition lists, math, heading attributes, and smart punctuation (in neither
+Out: definition lists, math, heading attributes, and smart punctuation (in neither
 spec), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
 and reading files.
 

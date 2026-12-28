@@ -406,3 +406,41 @@ test "GitHub's ids: headings all the same, and headings spelled as the numbers a
         try expectCase("headings that start one another", text.items, .github, .{}, null);
     }
 }
+
+test "footnotes: named many times, by each other, never closed, and nested as deep as the limit allows" {
+    const gpa = testing.allocator;
+    const n = 8000;
+    {
+        const text = try repeat(gpa, "[^a] ", n, "\n\n[^a]: b\n");
+        defer gpa.free(text);
+        try expectCase("one footnote named many times", text, .github, .{}, null);
+    }
+    {
+        const text = try repeat(gpa, "[^a", n, "]\n\n[^a]: b\n");
+        defer gpa.free(text);
+        try expectCase("footnote references never closed", text, .github, .{}, null);
+    }
+    {
+        // Each names the one before it and the one after.
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        try text.appendSlice(gpa, "[^0]\n\n");
+        for (0..n) |i| try text.print(gpa, "[^{d}]: [^{d}] [^{d}]\n", .{ i, i -| 1, i + 1 });
+        try expectCase("footnotes that name each other", text.items, .github, .{}, null);
+    }
+    {
+        // Each holds the next, and the last what is long: none is read for the ones around it.
+        const depth = 200;
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        for (0..depth) |i| try text.print(gpa, "[^{d}] ", .{i});
+        try text.appendSlice(gpa, "\n\n");
+        for (0..depth) |i| try text.print(gpa, "[^{d}]:", .{i});
+        try text.append(gpa, '\n');
+        for (0..200) |_| {
+            try text.appendNTimes(gpa, ' ', 4 * depth);
+            try text.appendSlice(gpa, "# a\n");
+        }
+        try expectCase("footnotes in footnotes", text.items, .github, deepest, null);
+    }
+}

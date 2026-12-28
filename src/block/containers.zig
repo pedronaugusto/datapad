@@ -20,6 +20,7 @@ const front_matter = @import("front_matter.zig");
 
 const Allocator = std.mem.Allocator;
 const Reference = references.Reference;
+const Footnote = references.Footnote;
 
 /// `parse`'s refusals, each a limit (`Limits`).
 pub const Error = error{ OutOfMemory, InputTooLong, TooDeep, TooManyBlocks, TooManyReferences, TooManyCells };
@@ -38,6 +39,10 @@ pub const Tables = struct {
     /// The definitions links resolve to, ordered by key: the first of each
     /// label.
     labels: []u32,
+    /// The footnotes' definitions, and those references name, as the links'
+    /// are kept.
+    footnotes: []Footnote,
+    footnote_labels: []u32,
     /// The most of each mark, and of bytes, the inline pass reads at once
     /// (`Pass.measure`).
     marks: Marks,
@@ -52,6 +57,8 @@ pub const Tables = struct {
         gpa.free(t.references);
         gpa.free(t.keys);
         gpa.free(t.labels);
+        gpa.free(t.footnotes);
+        gpa.free(t.footnote_labels);
         t.* = undefined;
     }
 };
@@ -92,6 +99,7 @@ const Kind = enum {
     block_quote,
     list,
     item,
+    footnote,
     paragraph,
     heading,
     thematic_break,
@@ -107,13 +115,13 @@ const Kind = enum {
     }
 
     fn container(k: Kind) bool {
-        return k == .block_quote or k == .list or k == .item;
+        return k == .block_quote or k == .list or k == .item or k == .footnote;
     }
 
     /// Whether a block of kind `k` may hold one of `child`.
     fn holds(k: Kind, child: Kind) bool {
         return switch (k) {
-            .document, .block_quote, .item => child != .item,
+            .document, .block_quote, .item, .footnote => child != .item,
             .list => child == .item,
             else => false,
         };
@@ -135,7 +143,7 @@ const Open = struct {
     marker_line: u32 = 0,
     /// A list item: the columns past its container's content its own
     /// content starts at (the marker's indentation, its width and the
-    /// spaces after it).
+    /// spaces after it). A footnote: the four its content is indented by.
     content: u32 = 0,
     /// A list: whether ordered, and its delimiter or bullet.
     ordered: bool = false,
@@ -154,7 +162,8 @@ const Started = enum { none, container, leaf };
 const Pass = struct {
     gpa: Allocator,
     text: []const u8,
-    /// Which blocks to read past CommonMark's: tables and alerts.
+    /// Which blocks to read past CommonMark's: tables, alerts and
+    /// footnotes.
     extensions: Extensions,
     limits: Limits,
     diagnostics: ?*Limits.Diagnostics,
@@ -162,6 +171,7 @@ const Pass = struct {
     lines: std.ArrayList(Block.Line) = .empty,
     line_starts: std.ArrayList(u32) = .empty,
     references: std.ArrayList(Reference) = .empty,
+    footnotes: std.ArrayList(Footnote) = .empty,
     keys: std.ArrayList(u8) = .empty,
     stack: std.ArrayList(Open) = .empty,
     /// A paragraph's lines joined by line feeds, and where each starts in it.
@@ -197,8 +207,8 @@ const Pass = struct {
     /// Counts every change to the open blocks: one opened, closed, or
     /// turned into another kind.
     generation: u64 = 0,
-    /// The last walk down the open lists and items from where a line's rest
-    /// went blank (`from`): a blank rest over the same blocks walks the
+    /// The last walk down the open lists, items and footnotes from where a
+    /// line's rest went blank (`from`): a blank rest over the same blocks walks the
     /// same, whatever its bytes, so it is taken in one step, where walking
     /// every open container again for each line of a run of blank ones cost
     /// the run's length times the depth (cmark's "empty lines in deeply
@@ -206,7 +216,7 @@ const Pass = struct {
     /// rest, and it reads each line for itself.
     blank_walk: ?BlankWalk = null,
 
-    /// `columns` are those the items walked take of the rest, together.
+    /// `columns` are those the items and footnotes walked take of the rest, together.
     const BlankWalk = struct { generation: u64, from: usize, container: usize, columns: u32 };
 
     fn deinit(p: *Pass) void {
@@ -215,6 +225,7 @@ const Pass = struct {
         p.lines.deinit(gpa);
         p.line_starts.deinit(gpa);
         p.references.deinit(gpa);
+        p.footnotes.deinit(gpa);
         p.keys.deinit(gpa);
         p.stack.deinit(gpa);
         p.joined.deinit(gpa);
@@ -224,21 +235,10 @@ const Pass = struct {
 
     fn finish(p: *Pass) Error!Tables {
         const gpa = p.gpa;
-        var sorted: std.ArrayList(u32) = .empty;
-        defer sorted.deinit(gpa);
-        try sorted.resize(gpa, p.references.items.len);
-        for (sorted.items, 0..) |*l, i| l.* = @intCast(i);
-        std.sort.block(u32, sorted.items, p, Pass.keyBefore);
-        // The first definition of each label, the order kept.
-        var kept: usize = 0;
-        for (sorted.items) |l| {
-            if (kept != 0 and std.mem.eql(u8, p.keyOf(sorted.items[kept - 1]), p.keyOf(l))) continue;
-            sorted.items[kept] = l;
-            kept += 1;
-        }
-        sorted.shrinkRetainingCapacity(kept);
-        const labels = try sorted.toOwnedSlice(gpa);
+        const labels = try p.firsts(Reference, p.references.items);
         errdefer gpa.free(labels);
+        const footnote_labels = try p.firsts(Footnote, p.footnotes.items);
+        errdefer gpa.free(footnote_labels);
         const blocks = try p.blocks.toOwnedSlice(gpa);
         errdefer gpa.free(blocks);
         const lines = try p.lines.toOwnedSlice(gpa);
@@ -247,21 +247,46 @@ const Pass = struct {
         errdefer gpa.free(line_starts);
         const refs = try p.references.toOwnedSlice(gpa);
         errdefer gpa.free(refs);
+        const footnotes = try p.footnotes.toOwnedSlice(gpa);
+        errdefer gpa.free(footnotes);
         const keys = try p.keys.toOwnedSlice(gpa);
-        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = labels, .marks = p.marks, .work = p.work };
+        return .{ .blocks = blocks, .lines = lines, .line_starts = line_starts, .references = refs, .keys = keys, .labels = labels, .footnotes = footnotes, .footnote_labels = footnote_labels, .marks = p.marks, .work = p.work };
     }
 
-    fn keyOf(p: *const Pass, i: u32) []const u8 {
-        const k = p.references.items[i].key;
-        return p.keys.items[k.start..][0..k.len];
-    }
+    /// The indices of `records` ordered by their keys, of each key only its
+    /// first record's. The caller frees them.
+    fn firsts(p: *Pass, comptime T: type, records: []const T) Error![]u32 {
+        const By = struct {
+            keys: []const u8,
+            records: []const T,
 
-    fn keyBefore(p: *Pass, a: u32, b: u32) bool {
-        return switch (std.mem.order(u8, p.keyOf(a), p.keyOf(b))) {
-            .lt => true,
-            .gt => false,
-            .eq => a < b,
+            fn keyOf(by: @This(), i: u32) []const u8 {
+                const k = by.records[i].key;
+                return by.keys[k.start..][0..k.len];
+            }
+
+            fn before(by: @This(), a: u32, b: u32) bool {
+                return switch (std.mem.order(u8, by.keyOf(a), by.keyOf(b))) {
+                    .lt => true,
+                    .gt => false,
+                    .eq => a < b,
+                };
+            }
         };
+        const by: By = .{ .keys = p.keys.items, .records = records };
+        var sorted: std.ArrayList(u32) = .empty;
+        defer sorted.deinit(p.gpa);
+        try sorted.resize(p.gpa, records.len);
+        for (sorted.items, 0..) |*l, i| l.* = @intCast(i);
+        std.sort.block(u32, sorted.items, by, By.before);
+        var kept: usize = 0;
+        for (sorted.items) |l| {
+            if (kept != 0 and std.mem.eql(u8, by.keyOf(sorted.items[kept - 1]), by.keyOf(l))) continue;
+            sorted.items[kept] = l;
+            kept += 1;
+        }
+        sorted.shrinkRetainingCapacity(kept);
+        return sorted.toOwnedSlice(p.gpa);
     }
 
     fn fail(p: *Pass, limit: Limits.Limit, at: u32, err: Error) Error {
@@ -338,7 +363,7 @@ const Pass = struct {
         // The open blocks this line continues, and the deepest quote of them.
         var container: usize = 0;
         var quote: ?usize = null;
-        // Once the rest of the line is blank: the lists and items continued since.
+        // Once the rest of the line is blank: the lists, items and footnotes continued since.
         var walk: ?BlankWalk = null;
         while (container < old_tip) {
             p.findNextNonspace();
@@ -358,7 +383,7 @@ const Pass = struct {
                 .matched => {
                     container += 1;
                     if (kind == .block_quote) quote = container;
-                    if (walk) |*w| if (kind == .list or kind == .item) {
+                    if (walk) |*w| if (kind == .list or kind == .item or kind == .footnote) {
                         w.container = container;
                         w.columns +|= content; // a list's is zero
                     };
@@ -437,10 +462,10 @@ const Pass = struct {
                 return .matched;
             },
             .list => return .matched,
-            .item => {
+            .item, .footnote => {
                 if (p.blank) {
                     // An item may begin with one blank line, not two.
-                    if (!open.has_children) return .failed;
+                    if (open.kind == .item and !open.has_children) return .failed;
                     p.advanceBlank(open.content);
                     return .matched;
                 }
@@ -547,6 +572,10 @@ const Pass = struct {
                 return .leaf;
             }
         }
+        if (!indented and p.extensions.footnotes) if (references.footnoteLabel(rest, &p.work)) |label_end| {
+            try p.footnote(at, rest[0..label_end]);
+            return .container;
+        };
         if (!indented or kind == .list) if (p.listMarker(kind)) |m| {
             try p.closeUnmatched();
             const t = p.tip();
@@ -572,6 +601,28 @@ const Pass = struct {
             return .leaf;
         }
         return .none;
+    }
+
+    /// Opens a footnote's definition at the place reached, `[^label` its start:
+    /// past its `]:` and the spaces after, what is on the line is its first
+    /// block's, never indented code.
+    fn footnote(p: *Pass, at: u32, start: []const u8) Error!void {
+        p.advanceNextNonspace();
+        p.advance(@intCast(start.len + "]:".len));
+        try p.closeUnmatched();
+        try p.addChild(.footnote, at);
+        p.tip().content = 4;
+        p.record().data = .{ .footnote = @intCast(p.footnotes.items.len) };
+        const from = p.line_start + at;
+        const block = p.tip().block;
+        try p.footnotes.append(p.gpa, .{
+            .label = .init(from + "[^".len, from + @as(u32, @intCast(start.len))),
+            .block = block,
+            .end = block + 1,
+            .key = try p.keyed(start["[^".len..]),
+        });
+        p.findNextNonspace();
+        p.advanceNextNonspace();
     }
 
     /// GFM's table: a delimiter row under a paragraph's last line with as
@@ -733,6 +784,7 @@ const Pass = struct {
             .document => aegis.assert.never("the document stays open"),
             .paragraph => try p.closeParagraph(open),
             .block_quote => try p.closeQuote(open),
+            .footnote => p.footnotes.items[p.blocks.items[open.block].data.footnote].end = @intCast(p.blocks.items.len),
             .code_block => if (!open.fenced) p.trimIndented(open),
             else => {},
         }
@@ -901,12 +953,8 @@ const Pass = struct {
     /// A definition read at `at` in the joined lines, into the label
     /// table; false where its label normalizes to nothing.
     fn define(p: *Pass, d: references.Definition, at: usize, cursor: *usize) Error!bool {
-        const key_start = p.keys.items.len;
-        const label = p.joined.items[at + d.label.start .. at + d.label.end];
-        var keys: std.Io.Writer.Allocating = .fromArrayList(p.gpa, &p.keys);
-        defer p.keys = keys.toArrayList();
-        references.normalize(label, &keys.writer, &p.scratch, p.gpa) catch return error.OutOfMemory;
-        if (keys.writer.end == key_start) return false;
+        const key = try p.keyed(p.joined.items[at + d.label.start .. at + d.label.end]);
+        if (key.len == 0) return false;
         p.work += d.len;
         const where = p.source(at, cursor);
         const count = aegis.units.Count(Limits.Reference, u32).fromRaw(@intCast(p.references.items.len));
@@ -919,9 +967,18 @@ const Pass = struct {
             .label = label_span,
             .destination = destination,
             .title = title,
-            .key = .{ .start = @intCast(key_start), .len = @intCast(keys.writer.end - key_start) },
+            .key = key,
         });
         return true;
+    }
+
+    /// `label` normalized, after the keys there are.
+    fn keyed(p: *Pass, label: []const u8) Error!Reference.Key {
+        const start = p.keys.items.len;
+        var keys: std.Io.Writer.Allocating = .fromArrayList(p.gpa, &p.keys);
+        defer p.keys = keys.toArrayList();
+        references.normalize(label, &keys.writer, &p.scratch, p.gpa) catch return error.OutOfMemory;
+        return .{ .start = @intCast(start), .len = @intCast(keys.writer.end - start) };
     }
 
     fn span(p: *Pass, at: usize, r: references.Range, cursor: *usize) Span {

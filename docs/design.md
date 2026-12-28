@@ -14,14 +14,14 @@ extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 leading `---` or `+++` block given as the first block, its lines as text;
 datapad reads neither the YAML nor the TOML); what GitHub reads past GFM's spec, each a flag
-(`.github` sets them with GFM's): heading ids and alerts; the HTML writer, CommonMark's
-reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
+(`.github` sets them with GFM's): heading ids, alerts and footnotes;
+the HTML writer, CommonMark's reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
 `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
 write both as they are.
 
 Out, by decision:
 
-- Footnotes, definition lists, math, superscript, heading attributes, smart
+- Definition lists, math, superscript, heading attributes, smart
   punctuation: in neither spec. The block and inline layers take a
   construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
@@ -47,6 +47,7 @@ stay in their layer or go down.
 | Inline rules | `inline/delimiters.zig` (emphasis), `inline/links.zig` (brackets, tails, labels, wikilinks). |
 | Inlines | `inline/Leaf.zig`: one leaf's inline pass and its events. |
 | Ids | `Ids.zig`: the headings' ids given so far, each made of its text and no other's. |
+| Footnotes | `Footnotes.zig`: the footnotes named so far, their numbers, and which are still to be given. |
 | Resolution | `resolve.zig`: what a destination, a title or an info string means, its escapes and references resolved. |
 | Events | `Events.zig`: the pull iterator over blocks and leaves. |
 | Writers | `html.zig`. |
@@ -109,6 +110,27 @@ GitHub publishes no grammar for it, only that an alert is no part of another blo
 the quote is held by nothing, the marker is on its own first line, whatever case it is in, with only spaces after it,
 and an alert that would hold nothing is the quote it is written as.
 
+## Footnotes
+
+`[^label]: text` defines a footnote and `[^label]` names it, as cmark-gfm reads them. A definition is a container of the
+block pass: it ends a paragraph, holds any block, a definition too, and goes on over blank lines and lines four columns
+in. Its label is normalized as a link's is and kept in a table of its own, the first of a label the one named. A
+reference is read where a bracket made no link, so `[^a](/u)` is a link; what was read in the label is taken off the item
+list, its letters being the label. No link holds a reference, as none holds a link, since the page makes it one.
+
+A footnote is read after the text, and only if it is named, wherever it is written. So the stream gives it there: the
+text, then each footnote in the order they are first named, those a footnote names after the ones the text does. It is
+the stream and not the writer that knows this, or each writer would hold the footnotes back for itself. The walk is over
+the block table, which has where each definition starts and ends: the text's skips them in a step, and each is given
+once however they name each other. The spans go back where a footnote starts, the one place they do. A footnote no
+reference reaches from the text is not given, one named only by itself included; `Document.footnotes` has them all.
+
+The number is given when the reference is, so it needs no pass before. What cannot be known then is how often a footnote
+will be named later: a reference in a footnote after it is in no link back at its end.
+
+The HTML is cmark-gfm's, but for its ids: `fn:1`, `fnref:1`, `fnref:1:2`. They are of numbers, so no label is in one, and
+of a colon, which a heading's id never has, so none of the text's elements has another's.
+
 ## Heading ids
 
 `Extensions.heading_ids` is a flag of the parse and not of the writer, so the stream has the id where the page does: at
@@ -170,6 +192,9 @@ construct linear:
   are trimmed.
 - Wikilinks: the scan for `]]` stops at the first bracket, so each byte is read
   for one `[[` at most.
+- Footnotes: each definition's end is in its record, so passing over one costs a step
+  whatever it holds, and one inside others is read once. A label is read for one
+  bracket alone.
 - Heading ids: a heading's leaf is read twice. An id is found in a step for each bit
   it has at most, and the numbers tried after one are the headings that spelled them.
 - Tables: the delimiter row is read once, into the iterator's memory, and a row

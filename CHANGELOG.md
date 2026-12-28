@@ -8,8 +8,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Breaking
 
-- `Events.Node` has `alert`, and so has `Document.Block.Kind` (and `Document.Block.Data`): a `switch` over either names
-  it. None is given unless `Extensions.alerts` is set.
+- `Events.Node` has `alert` and `footnote`, and so have `Document.Block.Kind` and `Document.Block.Data`;
+  `Events.Event.Kind` has `footnote_reference`. A `switch` over one of them names the new ones. None is given unless
+  `Extensions.alerts` or `Extensions.footnotes` is set.
 
 ### Added
 
@@ -21,7 +22,10 @@ follow [Semantic Versioning](https://semver.org/).
   HTML writer's `id`. `html.Options.id_prefix` starts each, and a link to `#name` is written to it.
 - `Extensions.alerts`: a block quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
   `[!CAUTION]` on a line of its own is an `alert`, with its kind and its marker's span, written as GitHub writes it.
-- `Extensions.github`: GFM's extensions, heading ids and alerts.
+- `Extensions.footnotes`: `[^label]` names what `[^label]: text` defines. The references are numbered as they are
+  given and the footnotes come after the text in that order, each once; `Document.footnotes` has every definition, and
+  `Events.footnoteUses` how often one was named. The HTML writer puts them in a section, linked both ways.
+- `Extensions.github`: GFM's extensions, heading ids, alerts and footnotes.
 
 ### Changed
 

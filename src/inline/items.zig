@@ -22,6 +22,8 @@ pub const Kind = enum(u8) {
     code,
     /// Raw inline HTML.
     html,
+    /// A footnote's reference, `[^label]`: `a` is its definition.
+    footnote,
     /// A line ending, with the spaces before it and after it.
     soft_break,
     /// A line ending after two spaces or a backslash, with them and the
@@ -90,6 +92,12 @@ pub const List = struct {
         return at;
     }
 
+    /// Takes every item after `at` out of the list.
+    pub fn cut(l: *List, at: u32) void {
+        l.items[at].next = none;
+        l.tail = at;
+    }
+
     /// An item right after `after`.
     pub fn insertAfter(l: *List, after: u32, item: Item) u32 {
         const at = l.add(item);
@@ -129,4 +137,7 @@ test "items go in at either end and between" {
     }
     try std.testing.expectEqualSlices(u32, &.{ 0, 1, 2, 3 }, &starts);
     try std.testing.expectEqual(d, l.tail);
+    l.cut(b);
+    try std.testing.expectEqual(b, l.tail);
+    try std.testing.expectEqual(none, l.items[b].next);
 }

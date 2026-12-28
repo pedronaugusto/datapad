@@ -18,6 +18,7 @@ const Marks = @import("../scan/Marks.zig");
 const items = @import("items.zig");
 const delimiters = @import("delimiters.zig");
 const links = @import("links.zig");
+const references = @import("../block/references.zig");
 const code = @import("code.zig");
 const html = @import("html.zig");
 const autolink = @import("autolink.zig");
@@ -117,6 +118,9 @@ part_count: u32 = 0,
 cursor: u32,
 /// In a code span or raw HTML over lines: where its next piece starts.
 piece: u32 = none,
+/// The images `next` is in: a footnote named in one's text is not in the
+/// page's.
+images: u32 = 0,
 /// A task list item's marker (GFM) this leaf begins with, given before its
 /// content: whether it is checked, and its `[` to `]` in the joined text.
 task: ?Task = null,
@@ -258,7 +262,9 @@ pub fn part(leaf: *const Leaf, link: event.Link) ?Part {
     return leaf.parts[link.parts];
 }
 
-/// The next event of the leaf's content, or null at its end.
+/// The next event of the leaf's content, or null at its end. A leaf knows no
+/// other, so a footnote's reference has its definition and no number yet: its
+/// `use` is 1 where it counts, and 0 in an image's text.
 pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
     if (leaf.task) |t| {
         leaf.task = null;
@@ -294,6 +300,15 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
             .reference => {
                 leaf.cursor = it.next;
                 return .{ .span = leaf.spanOf(it.start, it.end), .kind = .{ .reference = .{ .first = @intCast(it.a), .second = @intCast(it.b) } } };
+            },
+            .footnote => {
+                leaf.cursor = it.next;
+                return .{ .span = leaf.spanOf(it.start, it.end), .kind = .{ .footnote_reference = .{
+                    .number = 0,
+                    .use = @intFromBool(leaf.images == 0),
+                    .definition = it.a,
+                    .label = leaf.spanOf(it.start + "[^".len, it.end - "]".len),
+                } } };
             },
             .code, .html => {
                 // One piece per line: a code span's content, raw HTML whole.
@@ -332,6 +347,11 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                 const r = leaf.records[it.a];
                 if (it.kind == .link_open and r.over) return error.ExpansionTooLarge;
                 leaf.cursor = it.next;
+                if (r.image) if (it.kind == .link_open) {
+                    leaf.images += 1;
+                } else {
+                    leaf.images -= 1;
+                };
                 const node: event.Node = if (r.image) .{ .image = r.link } else .{ .link = r.link };
                 return .{ .span = r.span, .kind = if (it.kind == .link_open) .{ .enter = node } else .{ .exit = node } };
             },
@@ -392,14 +412,14 @@ const Parser = struct {
 
     /// A link's text that is its URL, from the end of the item last added to
     /// `end`: no construct is read in it, but in a cell each `|` is an
-    /// escape, and with `references` a character reference is one.
-    fn literal(p: *Parser, end: usize, references: bool) void {
+    /// escape, and with `decoded` a character reference is one.
+    fn literal(p: *Parser, end: usize, decoded: bool) void {
         const s = p.s[0..end];
         p.work.* += end - p.pos;
         while (p.pos < end) {
             if (p.place == .cell and s[p.pos] == '|') {
                 _ = p.add(p.pos, p.pos + 1, .escape, 0, 0);
-            } else if (references and s[p.pos] == '&') {
+            } else if (decoded and s[p.pos] == '&') {
                 if (reference.at(s, p.pos, p.work)) |r| {
                     _ = p.add(p.pos, r.end, .reference, r.first, r.second);
                 } else p.pos += 1;
@@ -653,8 +673,8 @@ const Parser = struct {
             label = .{ .start = p.leaf.list.items[opener.item].end, .end = at };
         }
         const l = label.?;
-        const key = links.normalize(p.scratch, s[l.start..l.end]) orelse return p.noLink();
-        const definition = p.document.find(key) orelse return p.noLink();
+        const key = links.normalize(p.scratch, s[l.start..l.end]) orelse return p.footnote(opener);
+        const definition = p.document.find(key) orelse return p.footnote(opener);
         const reproduced = @as(u64, definition.destination.len().raw()) + if (definition.title) |t| t.len().raw() else 0;
         p.link(opener, at, end, kind, definition.destination, definition.title, p.leaf.spanOf(l.start, l.end), reproduced);
     }
@@ -687,6 +707,30 @@ const Parser = struct {
         _ = p.add(w.close, w.close + 2, .link_close, r, 0);
         if (!image) p.brackets.deactivate();
         return true;
+    }
+
+    /// The bracket `opener` and the `]` at `pos` make no link: a footnote's
+    /// reference where they are a `[^label]` that a footnote has, else text.
+    /// What was read in the label is its letters. No link holds one, as none
+    /// holds a link, and an exclamation mark before it is text.
+    fn footnote(p: *Parser, opener: links.Bracket) void {
+        const list = &p.leaf.list;
+        const start = list.items[opener.item].end;
+        const close = p.pos;
+        if (!p.document.extensions.footnotes or opener.bracket_after or p.s[start] != '^') return p.noLink();
+        const label = p.s[start + 1 .. close];
+        p.work.* += @min(label.len, references.most_label);
+        if (!references.isFootnoteLabel(label)) return p.noLink();
+        const key = links.normalize(p.scratch, label) orelse return p.noLink();
+        const definition = p.document.findFootnote(key) orelse return p.noLink();
+        list.cut(opener.item);
+        p.delimiters.cut(opener.delimiters, p.work);
+        list.items[opener.item].kind = .text;
+        list.items[opener.item].end = @intCast(start - 1);
+        p.text_start = start - 1;
+        _ = p.add(start - 1, close + 1, .footnote, definition, 0);
+        p.brackets.pop();
+        p.brackets.deactivate();
     }
 
     fn noLink(p: *Parser) void {

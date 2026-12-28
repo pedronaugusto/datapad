@@ -13,7 +13,7 @@ const Extensions = @import("../Extensions.zig").Extensions;
 const testing = std.testing;
 const gen = shakedown.gen;
 
-const prefixes = [_][]const u8{ "", "", "", "", "> ", "- ", "1. ", "    ", "# ", "\t", "> [!NOTE]\n> " };
+const prefixes = [_][]const u8{ "", "", "", "", "> ", "- ", "1. ", "    ", "# ", "\t", "> [!NOTE]\n> ", "[^a]: ", "    [^b]: " };
 const pieces = [_][]const u8{
     "a",     "b c",   " ",         "  ",     "\t",    "*",        "**",        "***",          "_",       "__",
     "`",     "``",    "[",         "]",      "](/u)", "](<a b>)", "](/u 't')", "[x]",          "[x][]",   "[y][x]",
@@ -21,7 +21,7 @@ const pieces = [_][]const u8{
     "&amp;", "&#35;", "&#x;",      "&ngE;",  "\\",    "\\*",      "\\[",       "<http://a.b>", "<a@b.c>", "(",
     ")",     "\"t\"", "'",         "\u{e9}", "\xff",  "\x00",     "x*y",       "_a_",          "!",       "&",
     "[[",    "]]",    "|",         "[[a]]",  "[[a|",  "![[",      "~",         "~~",           "| b |",   "www.a.b",
-    "\\|",   "\\\\|", "| b\\|c |",
+    "\\|",   "\\\\|", "| b\\|c |", "[^a]",   "[^",    "![^b]",
 };
 /// What a text may start with: front matter, closed or not.
 const heads = [_][]const u8{ "", "", "---\nk: v\n---\n", "+++\nk = 1\n+++\n", "---\n", "---\n...\n" };
@@ -69,6 +69,11 @@ fn check(text: []const u8, extensions: Extensions) !void {
         if (depth > 0) try testing.expect(inside(e.span, open[depth - 1].span));
         switch (e.kind) {
             .enter => |n| {
+                // The footnotes come after the text, each where it is written.
+                if (n == .footnote) {
+                    try testing.expectEqual(0, depth);
+                    last_start = .fromRaw(0);
+                }
                 try testing.expect(e.span.start.compare(last_start) != .lt);
                 last_start = e.span.start;
                 switch (n) {
@@ -101,6 +106,11 @@ fn check(text: []const u8, extensions: Extensions) !void {
                     // Text never crosses a line, and a cell's pipe is an escape.
                     .text => for (bytes) |c| try testing.expect(c != '\n' and c != '\r' and !(in_cell and c == '|')),
                     .escape => try testing.expect(bytes.len == 2 and bytes[0] == '\\'),
+                    .footnote_reference => |f| {
+                        try testing.expect(std.mem.startsWith(u8, bytes, "[^") and bytes[bytes.len - 1] == ']');
+                        try testing.expect(inside(f.label, e.span));
+                        try testing.expect(f.number != 0 and f.use <= events.footnoteUses(f.number));
+                    },
                     .reference => try testing.expect(bytes[0] == '&' and bytes[bytes.len - 1] == ';'),
                     .code => |piece| {
                         try testing.expect(bytes[0] == '`' and bytes[bytes.len - 1] == '`');
@@ -135,6 +145,7 @@ test "the events' guarantees hold on generated text" {
                 .front_matter = gen.intRange(s, u8, 0, 1) == 1,
                 .heading_ids = gen.intRange(s, u8, 0, 1) == 1,
                 .alerts = gen.intRange(s, u8, 0, 1) == 1,
+                .footnotes = gen.intRange(s, u8, 0, 1) == 1,
             };
             try check(draw(s, &buffer), extensions);
         }

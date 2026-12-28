@@ -20,6 +20,16 @@ pub const Reference = struct {
     pub const Key = struct { start: u32, len: u32 };
 };
 
+/// A footnote's definition.
+pub const Footnote = struct {
+    /// The label between `[^` and `]`.
+    label: Span,
+    /// Its block in the block table, and past the last block it holds.
+    block: u32,
+    end: u32,
+    key: Reference.Key,
+};
+
 /// Where a part of a definition lies in the joined text.
 pub const Range = struct { start: usize, end: usize };
 
@@ -99,6 +109,26 @@ pub fn linkLabel(s: []const u8, work: *u64) ?Label {
         }
     }
     return null;
+}
+
+/// Whether `label` may be a footnote's, after its `^`: something, as long as
+/// a link's at most, with no space, line ending or bracket in it, escaped or
+/// not, as cmark-gfm reads one.
+pub fn isFootnoteLabel(label: []const u8) bool {
+    if (label.len == 0 or label.len > most_label) return false;
+    return std.mem.findAny(u8, label, " \t\r\n[]") == null;
+}
+
+/// A footnote's `[^label]:` at the start of `s`: where its label ends.
+pub fn footnoteLabel(s: []const u8, work: *u64) ?usize {
+    if (!std.mem.startsWith(u8, s, "[^")) return null;
+    const close = std.mem.findScalarPos(u8, s[0..@min(s.len, most_label + 3)], 2, ']') orelse {
+        work.* += @min(s.len, most_label + 3);
+        return null;
+    };
+    work.* += close;
+    if (!std.mem.startsWith(u8, s[close + 1 ..], ":") or !isFootnoteLabel(s[2..close])) return null;
+    return close;
 }
 
 pub const Destination = struct { range: Range, after: usize };

@@ -371,7 +371,7 @@ test "a document keeps nothing of its options' pointers" {
 }
 
 /// Every construct there is: the most a leaf can hold.
-const every: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .heading_ids = true, .alerts = true };
+const every: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .heading_ids = true, .alerts = true, .footnotes = true };
 
 /// `text`'s events, counted, in memory exactly `Events.memory` bytes, which
 /// is held to what it says at most.

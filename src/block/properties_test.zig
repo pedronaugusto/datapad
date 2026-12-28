@@ -16,13 +16,13 @@ const gen = shakedown.gen;
 const prefixes = [_][]const u8{ "", "", "", "> ", ">", "- ", "* ", "+ ", "1. ", "2) ", "10. ", "  ", "   ", "    ", "\t", " \t", "-\t", ">\t", ">  ", "-   " };
 /// What follows on the line.
 const bodies = [_][]const u8{
-    "",        "a",        "b c",    "# h",            "## h ##", "###### h", "####### h", "===",     "---",
-    "***",     "- - -",    "```",    "```zig",         "~~~",     "````",     "``` a`b",   "[a]: /u", "[B  b]:",
-    "/u 't'",  "<x>",      "\"t",    "[a]",            "<div>",   "</div>",   "<!--",      "-->",     "<?p",
-    "?>",      "<pre>",    "</pre>", "<a href=\"x\">", "<!X",     ">",        "<![CDATA[", "]]>",     "  ",
-    "\t",      "x\ty",     "1",      "\x00",           "\xff",
+    "",        "a",        "b c",     "# h",            "## h ##", "###### h", "####### h", "===",     "---",
+    "***",     "- - -",    "```",     "```zig",         "~~~",     "````",     "``` a`b",   "[a]: /u", "[B  b]:",
+    "/u 't'",  "<x>",      "\"t",     "[a]",            "<div>",   "</div>",   "<!--",      "-->",     "<?p",
+    "?>",      "<pre>",    "</pre>",  "<a href=\"x\">", "<!X",     ">",        "<![CDATA[", "]]>",     "  ",
+    "\t",      "x\ty",     "1",       "\x00",           "\xff",
     "é",
-    "[!NOTE]", "> [!tip]",
+    "[!NOTE]", "> [!tip]", "[^a]: b", "[^a]:",
 };
 const endings = [_][]const u8{ "\n", "\n", "\n", "\r\n", "\r" };
 
@@ -45,7 +45,7 @@ fn put(to: []u8, bytes: []const u8) usize {
 }
 
 fn isContainer(k: Block.Kind) bool {
-    return k == .block_quote or k == .alert or k == .list or k == .item;
+    return k == .block_quote or k == .alert or k == .list or k == .item or k == .footnote;
 }
 
 /// Every guarantee of the table over `text`, read as GFM and as GitHub does.
@@ -121,6 +121,12 @@ fn checkAs(text: []const u8, extensions: Extensions) !void {
         } else return error.TestLabelNotFound;
         try testing.expect(std.meta.eql(first, found));
     }
+    // A footnote's blocks are those between its two ends.
+    for (document.footnotes(), 0..) |f, i| {
+        try testing.expect(blocks[f.block].kind == .footnote and blocks[f.block].data.footnote == i);
+        for (blocks[f.block + 1 .. f.end]) |b| try testing.expect(b.depth > blocks[f.block].depth);
+        if (f.end < blocks.len) try testing.expect(blocks[f.end].depth <= blocks[f.block].depth);
+    }
     try testing.expect(document.stats().work <= 6 * text.len + 16);
     // Every offset of the text is on a line that contains it.
     var at: u32 = 0;
@@ -150,6 +156,7 @@ test "the guarantees on the spec's block shapes" {
         "1. a\n\n   b\n2. c\n",
         "> [!NOTE]\n> a\n> [b]: /u\n>\n> - c\n",
         "> [!NOTE]\n> [b]: /u\n",
+        "- [^a]: b\n\n      [^c]:\n          [d]: /u\n\n  e\n[^a]:\n",
     };
     for (texts) |t| try check(t);
 }
