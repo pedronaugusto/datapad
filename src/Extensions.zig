@@ -1,5 +1,5 @@
-//! What a parse reads: CommonMark alone, or with GFM's extensions and two
-//! opt-in syntaxes, each a flag.
+//! What a parse reads: CommonMark alone, or with GFM's extensions, what
+//! GitHub reads past GFM's spec, and two opt-in syntaxes, each a flag.
 
 /// The constructs past CommonMark a parse reads.
 pub const Extensions = packed struct {
@@ -18,7 +18,13 @@ pub const Extensions = packed struct {
     wikilinks: bool = false,
     /// A leading `---` YAML or `+++` TOML block, given as the first block.
     front_matter: bool = false,
+    /// GitHub: each heading an id, made of its text (`Events.headingId`).
+    heading_ids: bool = false,
 
+    /// CommonMark, and nothing past it.
     pub const commonmark: Extensions = .{};
+    /// What GFM's spec adds to CommonMark's.
     pub const gfm: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true };
+    /// `gfm`, and what GitHub reads past its spec: heading ids.
+    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true };
 };

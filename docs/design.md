@@ -13,7 +13,8 @@ In: CommonMark 0.31.2 whole; GFM's tables, task list items, strikethrough,
 extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 leading `---` or `+++` block given as the first block, its lines as text;
-datapad reads neither the YAML nor the TOML); the HTML writer, CommonMark's
+datapad reads neither the YAML nor the TOML); what GitHub reads past GFM's spec, each a flag
+(`.github` sets them with GFM's): heading ids; the HTML writer, CommonMark's
 reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
 `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
 write both as they are.
@@ -27,8 +28,7 @@ Out, by decision:
   events with a stack, as every renderer does anyway, and one that wants other
   output changes the events on their way to the writer.
 - Other writers (round trip, man, LaTeX, a terminal), syntax highlighting of code
-  blocks (datapad gives the info string) and heading slugs (a link checker's
-  policy, not Markdown's).
+  blocks (datapad gives the info string).
 - Reading files: datapad parses bytes it is given.
 
 ## Layers
@@ -46,6 +46,7 @@ stay in their layer or go down.
 | Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`. |
 | Inline rules | `inline/delimiters.zig` (emphasis), `inline/links.zig` (brackets, tails, labels, wikilinks). |
 | Inlines | `inline/Leaf.zig`: one leaf's inline pass and its events. |
+| Ids | `Ids.zig`: the headings' ids given so far, each made of its text and no other's. |
 | Resolution | `resolve.zig`: what a destination, a title or an info string means, its escapes and references resolved. |
 | Events | `Events.zig`: the pull iterator over blocks and leaves. |
 | Writers | `html.zig`. |
@@ -96,6 +97,27 @@ its name.
 The page keeps what depends on nesting (tight lists, an image's alternative text, a table's head) and checks that a
 container's exit follows its enter, in every build.
 
+## Heading ids
+
+`Extensions.heading_ids` is a flag of the parse and not of the writer, so the stream has the id where the page does: at
+the heading's enter, for a table of contents or a link checker (`Events.headingId`). It is GitHub's rule: the heading's
+text in lower case, each space a hyphen, every character left out that is no word's, no hyphen and no space. The text is
+what the heading reads as, so it is made of the leaf's own events: the leaf is one value over memory that reading does
+not write, and a copy of it read ahead leaves the stream where it was. Each character is put in lower case by itself, so
+a sigma that ends a word is as any other.
+
+An id is one element's. Where a heading's was given before, the first number from 1 that makes a new one follows it, and
+"new" is asked of every id given, so a heading that spells another's numbered id takes neither's. Each heading of one
+text goes on from the number the last one took, and a number is passed over only where a heading spelled it, once for
+each. A heading whose text leaves nothing has no id, since HTML has no empty one.
+
+The ids are in a tree that branches on the first bit two of them differ in. A table of hashes is quadratic for whoever
+picks the headings to collide in it, and a library with no source of chance cannot hide its hash.
+
+The text's author chooses the ids, and an id is a name in the page: a script reads `window.name`, a style and a link
+find it. So every one starts with `html.Options.id_prefix`, `user-content-` as GitHub has it, and a link the text makes
+to `#name` is written with it, so that it leads where its author meant with no script's help.
+
 ## Positions
 
 Every event's span is exact, and parts of an event carry spans of their own:
@@ -136,6 +158,8 @@ construct linear:
   are trimmed.
 - Wikilinks: the scan for `]]` stops at the first bracket, so each byte is read
   for one `[[` at most.
+- Heading ids: a heading's leaf is read twice. An id is found in a step for each bit
+  it has at most, and the numbers tried after one are the headings that spelled them.
 - Tables: the delimiter row is read once, into the iterator's memory, and a row
   no further than its table's columns. The empty cells a short row is given
   (GFM) are bytes of no text, so they are not linear in it: `Limits.cells`

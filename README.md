@@ -93,15 +93,21 @@ the link; a title over lines in a container has the container's markers in its s
 it means. A link kept past its leaf is refused, never read against another's spans.
 
 `Events.init` allocates once, the memory `Events.memory` gives: some KiB, the longest paragraph's length, and more for
-its Markdown, up to 128 bytes for each byte of a text of brackets or stars alone. `Events.initBuffer` takes the
-caller's. `next` never allocates, and returns after every event, so a caller on an `std.Io` cancels between events.
+its Markdown, up to 128 bytes for each byte of a text of brackets or stars alone; where headings have ids, twice their
+text and under 64 bytes for each. `Events.initBuffer` takes the caller's. `next` never allocates, and returns after every event, so a caller on an `std.Io` cancels between events.
 `Document.lineOf` gives an offset's line and column.
 
 ## Syntax
 
 `Extensions.commonmark` reads CommonMark 0.31.2 alone; `Extensions.gfm`, the default, adds GitHub Flavored Markdown's
-tables, task list items, strikethrough, extended autolinks and the tagfilter, each a field of its own. Two more are
-off unless asked for:
+tables, task list items, strikethrough, extended autolinks and the tagfilter, each a field of its own.
+`Extensions.github` adds what GitHub reads past that spec:
+
+- `heading_ids`: each heading has an id, `Events.headingId` while the iterator is in it, made as GitHub makes it: its
+  text in lower case, spaces as hyphens, punctuation left out, and a number after it where another heading has it
+  (`setup`, `setup-1`). No two are the same, whatever the headings say.
+
+Two more are off unless asked for:
 
 - `wikilinks`: `[[target]]` and `[[target|label]]` (and `![[...]]` for an image) are links of kind `wiki` whose
   destination is the target as written. A target alone is the link's text, not read as Markdown; a label is read
@@ -143,11 +149,15 @@ GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `
 they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD, in a URL percent-encoded. `html.Options.soft_break` writes
 a soft break as a line ending, a space or `<br />`. Front matter is left out.
 
+An id is chosen by whoever wrote the text, so each starts with `html.Options.id_prefix`, `user-content-` unless set: it
+names nothing in the page around the text. A link to `#setup` is written `#user-content-setup`, and leads to its
+heading. Two texts on one page take a prefix each; a text you trust can take none.
+
 ## Scope
 
 Out: footnotes, definition lists, math, heading attributes, smart punctuation and alerts (in neither
 spec), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
-heading slugs, and reading files.
+and reading files.
 
 ## Testing
 

@@ -31,6 +31,7 @@ const examples = [_][]const u8{
     "[a](JavaScript:x) [b](<vb&#115;cript\\:x>) ![c](dat&#x61;&colon;,x) [d][e] <file:x> [[File:x|y]]\n\n[e]: java&Tab;script:x\n",
     "| <http://x/a\\|b> www.a.b/c\\|d <b t=\"\\|\"> `\\|` [l\\|m] [n](\\| \"\\\\|\") [[t\\|l]] |\n|---|\n\n[l|m]: /u\n",
     "*a **a b a** a* _a_ __b__ a_b_ [ (]( [a](<b ![[]() [a](b ```",
+    "# a\n# a\n# a-1\n# `a` ![b](c)\n[x](#a)\n",
 };
 
 fn extensionsFrom(s: *shakedown.Source) Extensions {
@@ -42,6 +43,7 @@ fn extensionsFrom(s: *shakedown.Source) Extensions {
         .tagfilter = gen.boolean(s),
         .wikilinks = gen.boolean(s),
         .front_matter = gen.boolean(s),
+        .heading_ids = gen.boolean(s),
     };
 }
 
@@ -139,7 +141,10 @@ fn write(document: *const Document) !void {
             error.ExpansionTooLarge => {},
             else => |e| return e,
         };
-        if (!unsafe) try expectNoScript(out.written());
+        if (!unsafe) {
+            try expectNoScript(out.written());
+            try expectOwnIds(out.written());
+        }
     }
 }
 
@@ -164,6 +169,25 @@ fn expectNoScript(page: []const u8) !void {
                 if (std.mem.startsWith(u8, rest, "image/") and std.mem.startsWith(u8, rest["image/".len..], image)) break;
             } else return error.TestSchemeWritten;
         }
+    }
+}
+
+/// Holds `page`, written safe, to its other guarantee: each id has the page's prefix, and no two
+/// are the same.
+fn expectOwnIds(page: []const u8) !void {
+    const attribute = " id=\"";
+    var at: usize = 0;
+    // A quote in text is written as a reference, so each match is an attribute.
+    while (std.mem.findPos(u8, page, at, attribute)) |found| {
+        const start = found + attribute.len;
+        const end = std.mem.findScalarPos(u8, page, start, '"') orelse return error.TestAttributeNotClosed;
+        try testing.expect(std.mem.startsWith(u8, page[start..end], "user-content-"));
+        // From this id's quote to the next's: the same id again is another's.
+        if (std.mem.findPos(u8, page, end, page[found .. end + 1]) != null) {
+            std.log.err("{s} is written twice", .{page[start..end]});
+            return error.TestIdRepeated;
+        }
+        at = end;
     }
 }
 

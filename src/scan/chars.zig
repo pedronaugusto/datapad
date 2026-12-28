@@ -33,6 +33,15 @@ pub fn isUnicodeWhitespace(cp: u21) bool {
     };
 }
 
+/// A word's character (UTS #18, annex C, joiners aside): Alphabetic, a
+/// mark, a decimal digit or connector punctuation, `_` among them.
+pub fn isWord(cp: u21) bool {
+    if (cp < 0x80) return cp == '_' or std.ascii.isAlphanumeric(@intCast(cp));
+    if (xenoglyph.properties.core(cp).alphabetic) return true;
+    const category = xenoglyph.properties.generalCategory(cp);
+    return category.isMark() or category == .decimal_number or category == .connector_punctuation;
+}
+
 pub fn isSpaceOrTab(c: u8) bool {
     return c == ' ' or c == '\t';
 }
@@ -87,6 +96,13 @@ test "CommonMark's character classes" {
     try testing.expect(isUnicodeWhitespace(0x3000)); // ideographic space, Zs
     try testing.expect(!isUnicodeWhitespace(0x200B)); // zero width space, Cf
     try testing.expect(!isUnicodeWhitespace(0x2028)); // line separator, Zl
+}
+
+test "a word's characters" {
+    for ("az_AZ09") |c| try testing.expect(isWord(c));
+    for (" -.\n\x00") |c| try testing.expect(!isWord(c));
+    for ([_]u21{ 0xE9, 0x4F60, 0x301, 0x0661, 0x203F, 0x2167 }) |cp| try testing.expect(isWord(cp)); // Ll, Lo, Mn, Nd, Pc, Nl
+    for ([_]u21{ 0x2014, 0x1F680, 0xB2, 0xA0, 0xFFFD }) |cp| try testing.expect(!isWord(cp)); // Pd, So, No, Zs, So
 }
 
 test "the code points either side of an offset" {

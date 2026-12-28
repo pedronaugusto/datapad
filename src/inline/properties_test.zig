@@ -133,6 +133,7 @@ test "the events' guarantees hold on generated text" {
                 .tagfilter = gen.intRange(s, u8, 0, 1) == 1,
                 .wikilinks = gen.intRange(s, u8, 0, 1) == 1,
                 .front_matter = gen.intRange(s, u8, 0, 1) == 1,
+                .heading_ids = gen.intRange(s, u8, 0, 1) == 1,
             };
             try check(draw(s, &buffer), extensions);
         }

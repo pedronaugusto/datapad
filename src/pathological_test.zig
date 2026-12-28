@@ -372,3 +372,37 @@ test "datapad's own shapes: wikilinks, extended autolinks, front matter" {
         try expectCase("front matter never closed", text, all, .{}, null);
     }
 }
+
+test "GitHub's ids: headings all the same, and headings spelled as the numbers after them" {
+    const gpa = testing.allocator;
+    const n = 8000;
+    {
+        const text = try repeat(gpa, "# a\n", n, "");
+        defer gpa.free(text);
+        var want: std.ArrayList(u8) = .empty;
+        defer want.deinit(gpa);
+        for (0..n) |i| {
+            if (i == 0) try want.appendSlice(gpa, "<h1 id=\"user-content-a\">a</h1>\n") else try want.print(gpa, "<h1 id=\"user-content-a-{d}\">a</h1>\n", .{i});
+        }
+        try expectCase("headings all the same", text, .github, .{}, want.items);
+    }
+    {
+        // Every number the last headings try first is another heading's.
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        for (1..n) |i| try text.print(gpa, "# a-{d}\n", .{i});
+        for (0..n) |_| try text.appendSlice(gpa, "# a\n");
+        try expectCase("headings spelled as numbered ones", text.items, .github, .{}, null);
+    }
+    {
+        // Each the start of the next.
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        for (1..400) |i| {
+            try text.appendSlice(gpa, "# ");
+            try text.appendNTimes(gpa, 'a', i);
+            try text.append(gpa, '\n');
+        }
+        try expectCase("headings that start one another", text.items, .github, .{}, null);
+    }
+}

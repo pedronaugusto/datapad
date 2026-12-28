@@ -7,7 +7,8 @@ const std = @import("std");
 const aegis = @import("aegis");
 const Span = @import("Span.zig");
 const Document = @import("Document.zig");
-const Link = @import("event.zig").Link;
+const event = @import("event.zig");
+const Link = event.Link;
 const chars = @import("scan/chars.zig");
 const inline_pass = @import("inline.zig");
 
@@ -76,10 +77,15 @@ fn reference(w: *Writer, text: []const u8, run: usize, at: usize, comptime emit:
     const r = inline_pass.reference.at(text, at, &steps) orelse return null;
     try emit(w, text[run..at]);
     var buffer: [8]u8 = undefined;
-    var len = std.unicode.utf8Encode(r.first, &buffer) catch aegis.assert.never("a reference's code point is a scalar value");
-    if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
-    try emit(w, buffer[0..len]);
+    try emit(w, referred(.{ .first = r.first, .second = r.second }, &buffer));
     return r.end;
+}
+
+/// The bytes a reference stands for, its code points in UTF-8.
+pub fn referred(r: event.Reference, buffer: *[8]u8) []const u8 {
+    var len: usize = std.unicode.utf8Encode(r.first, buffer) catch aegis.assert.never("a reference's code point is a scalar value");
+    if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
+    return buffer[0..len];
 }
 
 /// `text` resolved: each escape's character and each reference's code points in place of
@@ -162,6 +168,34 @@ pub fn destination(w: *Writer, document: *const Document, link: Link, comptime e
         },
         .inline_, .reference, .collapsed, .shortcut => try bytes(w, written, place, emit),
     }
+}
+
+/// `link` from past the `#` that what its destination means starts with, however that is spelled:
+/// a link to a place in its own page. Null for any other, and for a `#` alone, the page's top.
+pub fn fragment(document: *const Document, link: Link) ?Link {
+    const written = link.destination.of(document.text());
+    if (written.len == 0) return null;
+    const hash: usize = switch (written[0]) {
+        '#' => 1,
+        '\\', '&' => switch (link.kind) {
+            .inline_, .reference, .collapsed, .shortcut => if (written[0] == '\\') escape: {
+                if (written.len < 2 or written[1] != '#') return null;
+                break :escape 2;
+            } else reference: {
+                // The writer's reading is not the parse's: its steps are not counted.
+                var steps: u64 = 0;
+                const r = inline_pass.reference.at(written, 0, &steps) orelse return null;
+                if (r.first != '#') return null;
+                break :reference r.end;
+            },
+            .autolink, .email, .extended, .wiki => return null,
+        },
+        else => return null,
+    };
+    if (hash == written.len) return null;
+    var rest = link;
+    rest.destination = .init(link.destination.start.raw() + @as(u32, @intCast(hash)), link.destination.end.raw());
+    return rest;
 }
 
 /// The title `written` spans in `document`'s text, resolved: its part of each content line it

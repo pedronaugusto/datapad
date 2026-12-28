@@ -22,6 +22,14 @@ pub const Options = struct {
     unsafe: bool = false,
     /// How a soft line break is written.
     soft_break: enum { newline, space, br } = .newline,
+    /// What starts every id the page writes for the text's own elements, as
+    /// GitHub starts them. The text's author chooses what follows it, so it keeps
+    /// those ids apart from the ids and the script names of the page around
+    /// them, and two texts on one page apart where each has its own. With
+    /// `Extensions.heading_ids` a link to `#name` is written to the id with
+    /// it. Empty for a text that is trusted, whose links from elsewhere name
+    /// its headings as they are.
+    id_prefix: []const u8 = "user-content-",
 };
 
 pub const Error = Writer.Error || error{ExpansionTooLarge};
@@ -67,7 +75,8 @@ pub const Attribute = struct { name: []const u8, value: []const u8 };
 /// What the caller says of a node's opening tag, beside what its event does
 /// (`Page.enter`). Every value is escaped as the text's are.
 pub const Tag = struct {
-    /// The tag's `id`, in place of any the page would write.
+    /// The tag's `id`, in place of any the page would write, and with no
+    /// `Options.id_prefix` before it.
     id: ?[]const u8 = null,
     /// A link's or an image's destination, in place of its own: the URL it
     /// means. The safe page leaves it out where it runs script, as it does
@@ -280,9 +289,7 @@ pub const Page = struct {
             .escape => try page.escaped(e.span.of(source)[1..2]),
             .reference => |r| {
                 var buffer: [8]u8 = undefined;
-                var len = std.unicode.utf8Encode(r.first, &buffer) catch aegis.assert.never("a reference's code point is a scalar value");
-                if (r.second != 0) len += std.unicode.utf8Encode(r.second, buffer[len..]) catch aegis.assert.never("a reference's code point is a scalar value");
-                try page.escaped(buffer[0..len]);
+                try page.escaped(resolve.referred(r, &buffer));
             },
             .code => |part| {
                 if (piece_of_joined) {
@@ -383,6 +390,12 @@ pub const Page = struct {
             .heading => |h| {
                 try page.cr();
                 try page.w.print("<h{d}", .{h.level.widen(u8)});
+                if (tag.id == null) if (page.events.headingId()) |id| {
+                    try page.put(" id=\"");
+                    try escape(page.w, page.options.id_prefix);
+                    try escape(page.w, id);
+                    try page.put("\"");
+                };
                 try page.openTag("", tag, ">");
             },
             .code_block => |c| {
@@ -435,7 +448,12 @@ pub const Page = struct {
             },
             .link => |l| {
                 try page.put("<a href=\"");
-                try page.destination(l, tag);
+                const fragment = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
+                if (fragment) |rest| {
+                    try page.put("#");
+                    try escapeHref(page.w, page.options.id_prefix);
+                    try resolve.destination(page.w, page.events.document, rest, escapeHref);
+                } else try page.destination(l, tag);
                 try page.put("\"");
                 try page.title(l, tag);
                 try page.openTag("", tag, ">");
@@ -525,7 +543,7 @@ pub const Page = struct {
     }
 
     /// Writes `link`'s destination for an `href` or a `src`: the one way there, for every kind of
-    /// link and image, and for the caller's in its place. The safe page judges the URL as it is
+    /// link and image but a link to a `#` of the page itself, and for the caller's in its place. The safe page judges the URL as it is
     /// written, resolved by the same `resolve`, never the text that spells it. What a browser
     /// drops from a URL before it reads the scheme (controls and spaces before it, tabs and line
     /// endings in it) is percent-encoded, so it stays, and the URL has no scheme.

@@ -12,6 +12,9 @@ follow [Semantic Versioning](https://semver.org/).
   changed, or replaced by text (`html.Page.text`, escaped) or HTML (`html.Page.html`) of its own. `html.Page.enter`
   writes a tag with what a `html.Tag` says: an id, another destination or title, attributes. A destination given there
   is judged as the text's is. `html.write` writes what it did.
+- `Extensions.heading_ids`: each heading has an id as GitHub makes it, no two the same: `Events.headingId`, and the
+  HTML writer's `id`. `html.Options.id_prefix` starts each, and a link to `#name` is written to it.
+- `Extensions.github`: GFM's extensions and heading ids.
 
 ### Changed
 

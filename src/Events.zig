@@ -5,7 +5,8 @@
 //!
 //! It runs in memory sized once from the document (`memory`): the stack of
 //! containers open, a table's alignments, and one leaf's inline pass sized
-//! for the longest paragraph, heading or table row and the most marks in one.
+//! for the longest paragraph, heading or table row and the most marks in one,
+//! and the headings' ids where they have them.
 //! `next` never allocates, and returns after every event, so a caller on
 //! an `Io` cancels between events.
 const Events = @This();
@@ -17,6 +18,7 @@ const Document = @import("Document.zig");
 const Block = @import("block/Block.zig");
 const event = @import("event.zig");
 const Leaf = @import("inline.zig").Leaf;
+const Ids = @import("Ids.zig");
 const leaves = @import("block.zig").leaves;
 const resolve = @import("resolve.zig");
 
@@ -54,6 +56,10 @@ cell_span: Span = .init(0, 0),
 inlines: Leaf.Memory,
 leaf: Leaf = .empty,
 expansion: Leaf.Expansion,
+/// The ids given to the headings so far, and the one of the heading `next`
+/// is in.
+ids: Ids,
+heading: ?[]const u8 = null,
 /// Where the expansion limit was met, once it was.
 refused: ?Limits.Diagnostics = null,
 /// The steps the inline pass has taken so far.
@@ -68,21 +74,31 @@ pub const TablePart = enum { head_enter, row_enter, cell_enter, cell_inlines, ce
 
 /// What is open at once: the containers, by block index, as deep as the
 /// document nests, and a table's alignments, as many as the widest has
-/// columns.
-const Open = aegis.parts.Block(struct { stack: []u32, alignments: []event.Alignment });
+/// columns. With them, what is kept of the whole stream: the headings' ids.
+const Open = aegis.parts.Block(struct { stack: []u32, alignments: []event.Alignment, ids: Ids.Parts });
 
 fn counts(document: *const Document) Open.Counts {
     var depth: usize = 0;
     var columns: usize = 0;
+    var ids: usize = 0;
+    var id_bytes: usize = 0;
     for (document.blocks()) |b| {
         depth = @max(depth, b.depth);
         if (b.kind == .table) columns = @max(columns, b.data.table);
+        if (b.kind == .heading and document.extensions.heading_ids) {
+            var written: usize = 0;
+            for (document.lines(b)) |l| written += l.end - l.start;
+            if (written == 0) continue;
+            ids += 1;
+            id_bytes +|= Ids.room(written);
+        }
     }
-    return .{ .stack = depth + 1, .alignments = columns };
+    return .{ .stack = depth + 1, .alignments = columns, .ids = .{ .bytes = id_bytes, .entries = ids, .branches = ids } };
 }
 
 /// The bytes `initBuffer` needs for `document`: the container stack, the
-/// widest table's alignments and a leaf's inline pass. That is some KiB, a
+/// widest table's alignments, the headings' ids where they have them (twice
+/// their text and under 64 bytes for each) and a leaf's inline pass. That is some KiB, a
 /// byte for each of the longest paragraph's, heading's or table row's, and
 /// what the marks of the one with the most of each can make (`*`, `[`, a
 /// backtick and the like, counted by the block pass): near the text's length
@@ -123,6 +139,7 @@ pub fn initBuffer(document: *const Document, buffer: []u8) Events {
         .alignments = open.alignments,
         .inlines = Leaf.Memory.plan(Leaf.counts(document.tables.marks)).fit(rest) catch aegis.assert.never("memory(document) holds the leaves"),
         .expansion = .{ .limit = document.limits.expansion.raw() },
+        .ids = .{ .parts = open.ids },
     };
 }
 
@@ -194,6 +211,53 @@ pub fn label(e: *const Events, link: Link) ?Span {
 /// page. For a terminal's link, a program's lookup, a log.
 pub fn writeDestination(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
     try resolve.destination(w, e.document, link, resolve.plain);
+}
+
+/// The id of the heading `next` is in, from its enter to its exit, where
+/// `Extensions.heading_ids` asks for them: its text as GitHub makes an id of
+/// it, no two headings' the same. Null for a heading whose text leaves
+/// nothing, and outside one. It stays as it is until `deinit`, for a table of
+/// contents.
+///
+/// It is made of the text alone, so it is one a stranger chose:
+/// `html.Options.id_prefix` keeps it apart from the ids of the page around it.
+pub fn headingId(e: *const Events) ?[]const u8 {
+    return e.heading;
+}
+
+/// The id of the heading whose leaf was just read, made of its events, read
+/// ahead in a copy: `next` gives them again.
+fn makeId(e: *Events) ?[]const u8 {
+    const text = e.document.text();
+    const ids = &e.ids;
+    var ahead = e.leaf;
+    // An image's text is no text of the page.
+    var images: usize = 0;
+    var code: ?Span = null;
+    // Where a link passes the expansion limit, the events end: `next` refuses there.
+    while (ahead.next() catch null) |ev| {
+        e.inline_work += 1;
+        switch (ev.kind) {
+            .enter => |n| images += @intFromBool(n == .image),
+            .exit => |n| images -= @intFromBool(n == .image),
+            else => if (images == 0) switch (ev.kind) {
+                .text => ids.take(ev.span.of(text), &e.inline_work),
+                .escape => ids.take(ev.span.of(text)[1..], &e.inline_work),
+                .reference => |r| {
+                    var buffer: [8]u8 = undefined;
+                    ids.take(resolve.referred(r, &buffer), &e.inline_work);
+                },
+                .code => |piece| {
+                    // A line ending in a code span is a space.
+                    if (code != null and std.meta.eql(code.?, ev.span)) ids.take(" ", &e.inline_work);
+                    code = ev.span;
+                    ids.take(piece.of(text), &e.inline_work);
+                },
+                else => {},
+            },
+        }
+    }
+    return ids.end(&e.inline_work);
 }
 
 fn nodeOf(b: Block) Node {
@@ -345,6 +409,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
             return .{ .span = b.span, .kind = .{ .exit = nodeOf(b) } };
         },
         .blocks => {
+            e.heading = null;
             if (e.depth > 0) {
                 const open = blocks[e.stack[e.depth - 1]];
                 if (e.block >= blocks.len or open.depth >= blocks[e.block].depth) {
@@ -369,6 +434,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                     const item_start = b.kind == .paragraph and at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
                     e.leaf = Leaf.read(e.inlines, e.document, lines, &e.expansion, if (item_start) .item_start else .other, &e.inline_work);
                     e.state = .inlines;
+                    if (b.kind == .heading and e.document.extensions.heading_ids) e.heading = e.makeId();
                 },
                 .table => {
                     e.current = at;
