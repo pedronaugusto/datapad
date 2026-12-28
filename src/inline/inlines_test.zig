@@ -447,8 +447,16 @@ test "the shapes that fill a leaf's memory, and those that make inline parsers q
     // Each read once, in the memory sized for the leaf: emphasis on every
     // other byte, a link per four bytes, a bracket per byte, and the
     // openers that find no closer (backticks, comments, quotes, brackets).
-    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "a_ ", "&#", "\\", "<a@", "a@b.c ", "*@", "]@[@", "a@", "www.a.b ", "(http://a.b", "ab://", "<ab:>", "<ab:&lt;>", "[[a]]", "[[a|b]]", "[[a|", "~a~", "a\n", "a\\\n" };
+    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "a_ ", "&#", "\\", "<a@", "a@b.c ", "*@", "]@[@", "a@", "www.a.b ", "(http://a.b", "ab://", "<ab:>", "<ab:&lt;>", "[[a]]", "[[a|b]]", "[[a|", "~a~", "a\n", "a\\\n", "$", "$a$ ", "$$a$$", "$`a`$", "$*" };
     for (shapes) |shape| _ = try countEvents(repeat(buffer, shape));
+    // A footnote's references, what is read in each label taken off again.
+    for ([_][]const u8{ "[^*]", "![^*]", "[^<a@b.c>]", "[^`*`]" }) |shape| {
+        const references = repeat(buffer[0..50_000], shape);
+        const tail = "\n\n[^*]: a\n[^<a@b.c>]: b\n[^`*`]: c\n";
+        @memcpy(buffer[references.len..][0..tail.len], tail);
+        const events = try countEvents(buffer[0 .. references.len + tail.len]);
+        try std.testing.expect(events > references.len / shape.len);
+    }
     // The same in a table's cell, each `|` escaped.
     for ([_][]const u8{ "\\|", "*\\|", "<ab:\\|>", "http://a.b\\| ", "[[a\\|b]]", "a@b.c\\|" }) |shape| {
         const row = repeat(buffer[2..50_000], shape);

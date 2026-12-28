@@ -122,6 +122,33 @@ test "a caller's HTML ends the code span before it, and in an alternative text i
     try expectChanged("<p><img src=\"/u\" alt=\"a&lt;br&gt;b\" /></p>\n", "![`a`b](/u)\n", .{}, change);
 }
 
+test "a footnote whose node is left out is written where it comes, and what follows its last paragraph parts it from its links" {
+    const text = "a[^a]\n\n[^a]: b\n";
+    const notes: html.RenderOptions = .{ .parse = .{ .extensions = .{ .footnotes = true } }, .html = .{ .id_prefix = "" } };
+    const reference = "<p>a<sup class=\"footnote-ref\"><a href=\"#fn:1\" id=\"fnref:1\" data-footnote-ref>1</a></sup></p>\n";
+    try expectChanged(reference ++ "<p>b</p>\n", text, notes, struct {
+        fn change(page: *html.Page, e: Events.Event) anyerror!void {
+            switch (e.kind) {
+                .enter, .exit => |n| if (n == .footnote) return,
+                else => {},
+            }
+            try page.event(e);
+        }
+    }.change);
+    try expectChanged(
+        reference ++ "<hr>\n<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn:1\">\n<p>b</p>\n<hr>\n" ++
+            "<a href=\"#fnref:1\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"1\" aria-label=\"Back to reference 1\">\u{21A9}</a>\n</li>\n</ol>\n</section>\n",
+        text,
+        notes,
+        struct {
+            fn change(page: *html.Page, e: Events.Event) anyerror!void {
+                try page.event(e);
+                if (e.kind == .exit and e.kind.exit == .paragraph) try page.html("<hr>\n");
+            }
+        }.change,
+    );
+}
+
 fn failing(page: *html.Page, events: *Events) !void {
     while (try events.next()) |e| try page.event(e);
     try page.finish();

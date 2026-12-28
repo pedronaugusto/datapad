@@ -6,6 +6,7 @@ const shakedown = @import("shakedown");
 const Document = @import("Document.zig");
 const Events = @import("Events.zig");
 const Extensions = @import("Extensions.zig").Extensions;
+const Limits = @import("Limits.zig");
 const html = @import("html.zig");
 const dump = @import("testing/events.zig");
 const blocks = @import("testing/dump.zig");
@@ -389,6 +390,12 @@ test "a document's footnotes: each definition with its place, whether it is name
     try testing.expectEqual(3, all[0].end);
     try testing.expectEqual(0, document.findFootnote("a").?);
     try testing.expectEqual(null, document.findFootnote("A"));
+}
+
+test "a footnote is a container: one nested past the depth limit is refused where it starts" {
+    var diagnostics: Limits.Diagnostics = .{};
+    try testing.expectError(error.TooDeep, Document.parse(testing.allocator, "[^a]:[^b]: c\n", .{ .extensions = notes.extensions, .limits = .{ .depth = .literal(1) }, .diagnostics = &diagnostics }));
+    try testing.expectEqual(Limits.Diagnostics{ .offset = .fromRaw(5), .limit = .depth }, diagnostics);
 }
 
 const math: Document.Options = .{ .extensions = .{ .math = true } };
