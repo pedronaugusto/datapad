@@ -19,6 +19,7 @@ fn node(w: *std.Io.Writer, events: *const Events, text: []const u8, n: Events.No
     switch (n) {
         .paragraph => try w.writeAll("para"),
         .block_quote => try w.writeAll("quote"),
+        .alert => |a| try w.print("alert {t}", .{a.kind}),
         .heading => |h| try w.print("h{d}", .{h.level.widen(u8)}),
         .list => |l| if (l.ordered) try w.print("list {d}{c}", .{ l.start, l.marker }) else try w.print("list {c}", .{l.marker}),
         .item => try w.writeAll("item"),

@@ -371,6 +371,21 @@ pub const Page = struct {
                 try page.openTag("<blockquote", tag, ">\n");
                 page.push(.quote);
             },
+            .alert => |a| {
+                try page.cr();
+                try page.put("<div class=\"markdown-alert markdown-alert-");
+                try page.put(@tagName(a.kind));
+                try page.openTag("\"", tag, ">\n<p class=\"markdown-alert-title\">");
+                try page.put(switch (a.kind) {
+                    .note => "Note",
+                    .tip => "Tip",
+                    .important => "Important",
+                    .warning => "Warning",
+                    .caution => "Caution",
+                });
+                try page.put("</p>\n");
+                page.push(.quote);
+            },
             .list => |l| {
                 try page.cr();
                 try page.put(if (l.ordered) "<ol" else "<ul");
@@ -484,6 +499,11 @@ pub const Page = struct {
                 page.pop();
                 try page.cr();
                 try page.put("</blockquote>\n");
+            },
+            .alert => {
+                page.pop();
+                try page.cr();
+                try page.put("</div>\n");
             },
             .list => |l| {
                 page.pop();

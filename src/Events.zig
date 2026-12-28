@@ -263,6 +263,10 @@ fn makeId(e: *Events) ?[]const u8 {
 fn nodeOf(b: Block) Node {
     return switch (b.kind) {
         .block_quote => .block_quote,
+        .alert => switch (b.data) {
+            .alert => |a| .{ .alert = .{ .kind = a.kind, .marker = a.marker } },
+            else => aegis.assert.never("an alert's record holds its kind"),
+        },
         .list => switch (b.data) {
             .list => |l| .{ .list = .{ .ordered = l.ordered, .start = l.start, .tight = l.tight, .marker = l.marker } },
             else => aegis.assert.never("a list's record holds its list"),
@@ -422,7 +426,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
             e.block += 1;
             const b = blocks[at];
             switch (b.kind) {
-                .block_quote, .list, .item => {
+                .block_quote, .alert, .list, .item => {
                     e.stack[e.depth] = at;
                     e.depth += 1;
                 },

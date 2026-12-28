@@ -131,6 +131,8 @@ const Open = struct {
     /// the next child, makes a list loose (§5.3).
     last_child_end: ?u32 = null,
     has_children: bool = false,
+    /// An alert: its marker's line, in the line table.
+    marker_line: u32 = 0,
     /// A list item: the columns past its container's content its own
     /// content starts at (the marker's indentation, its width and the
     /// spaces after it).
@@ -152,7 +154,7 @@ const Started = enum { none, container, leaf };
 const Pass = struct {
     gpa: Allocator,
     text: []const u8,
-    /// Which GFM blocks to read: tables.
+    /// Which blocks to read past CommonMark's: tables and alerts.
     extensions: Extensions,
     limits: Limits,
     diagnostics: ?*Limits.Diagnostics,
@@ -730,6 +732,7 @@ const Pass = struct {
         switch (open.kind) {
             .document => aegis.assert.never("the document stays open"),
             .paragraph => try p.closeParagraph(open),
+            .block_quote => try p.closeQuote(open),
             .code_block => if (!open.fenced) p.trimIndented(open),
             else => {},
         }
@@ -801,9 +804,46 @@ const Pass = struct {
         p.marks.widen(marks);
     }
 
-    /// A paragraph's definitions taken; a paragraph of nothing else is no
-    /// block of the table, though a list's looseness counted it as one.
+    /// The first paragraph of a quote that no other block holds makes it an
+    /// alert where its first line, the quote's own, is an alert's marker. The
+    /// line is taken from the paragraph.
+    fn takeAlert(p: *Pass, block: u32) void {
+        if (!p.extensions.alerts or p.stack.items.len != 2 or p.tip().kind != .block_quote) return;
+        const quote = p.tip();
+        const b = &p.blocks.items[block];
+        if (block != quote.block + 1 or b.line_count == 0) return;
+        const q = &p.blocks.items[quote.block];
+        const line = p.lines.items[b.first_line];
+        for (p.text[q.span.start.raw() + 1 .. line.start]) |c| {
+            p.work += 1;
+            if (!chars.isSpaceOrTab(c)) return;
+        }
+        const marker = leaves.alert(line.of(p.text)) orelse return;
+        q.kind = .alert;
+        q.data = .{ .alert = .{ .kind = marker.kind, .marker = .init(line.start, line.start + @as(u32, @intCast(marker.len))) } };
+        quote.marker_line = b.first_line;
+        b.first_line += 1;
+        b.line_count -= 1;
+    }
+
+    /// An alert that holds nothing is a quote of what would have been its
+    /// marker.
+    fn closeQuote(p: *Pass, open: Open) Error!void {
+        const q = &p.blocks.items[open.block];
+        if (q.kind != .alert or open.block != p.blocks.items.len - 1) return;
+        q.kind = .block_quote;
+        q.data = .none;
+        const line = p.lines.items[open.marker_line];
+        const b: Block = .{ .kind = .paragraph, .depth = q.depth + 1, .span = .init(line.start, line.end), .first_line = open.marker_line, .line_count = 1 };
+        try p.blocks.append(p.gpa, b);
+        p.measure(b);
+    }
+
+    /// A paragraph's alert marker and definitions taken; a paragraph of
+    /// nothing else is no block of the table, though a list's looseness
+    /// counted it as one.
     fn closeParagraph(p: *Pass, open: Open) Error!void {
+        p.takeAlert(open.block);
         try p.takeDefinitions(open.block);
         const b = &p.blocks.items[open.block];
         if (b.line_count == 0) {

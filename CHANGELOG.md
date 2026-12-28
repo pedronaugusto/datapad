@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Events.Node` has `alert`, and so has `Document.Block.Kind` (and `Document.Block.Data`): a `switch` over either names
+  it. None is given unless `Extensions.alerts` is set.
+
 ### Added
 
 - `html.Page`: the HTML writer an event at a time, so a caller's loop changes what is written: an event left out,
@@ -14,7 +19,9 @@ follow [Semantic Versioning](https://semver.org/).
   is judged as the text's is. `html.write` writes what it did.
 - `Extensions.heading_ids`: each heading has an id as GitHub makes it, no two the same: `Events.headingId`, and the
   HTML writer's `id`. `html.Options.id_prefix` starts each, and a link to `#name` is written to it.
-- `Extensions.github`: GFM's extensions and heading ids.
+- `Extensions.alerts`: a block quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+  `[!CAUTION]` on a line of its own is an `alert`, with its kind and its marker's span, written as GitHub writes it.
+- `Extensions.github`: GFM's extensions, heading ids and alerts.
 
 ### Changed
 

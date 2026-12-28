@@ -1,7 +1,7 @@
 //! The block starts CommonMark 0.31.2 recognizes on a line, each read from
 //! the line's rest after up to three spaces of indentation: thematic
 //! breaks, ATX headings, setext underlines, code fences, HTML block starts
-//! and ends, and list markers.
+//! and ends, and list markers; and the line that makes a quote an alert.
 const std = @import("std");
 const chars = @import("../scan/chars.zig");
 const Block = @import("Block.zig");
@@ -111,6 +111,20 @@ pub fn listMarker(s: []const u8) ?Marker {
     if (s[n] != '.' and s[n] != ')') return null;
     if (n + 1 < s.len and !chars.isSpaceOrTab(s[n + 1])) return null;
     return .{ .ordered = true, .start = value, .char = s[n], .width = n + 1 };
+}
+
+/// An alert's marker: its kind, and its bytes.
+pub const Alert = struct { kind: Block.Alert, len: usize };
+
+/// GitHub's alert marker, `[!NOTE]` in any case, with nothing but spaces and
+/// tabs after it on its line.
+pub fn alert(s: []const u8) ?Alert {
+    if (!std.mem.startsWith(u8, s, "[!")) return null;
+    for (std.enums.values(Block.Alert)) |kind| {
+        const after = tagAt(s, 2, @tagName(kind)) orelse continue;
+        if (after < s.len and s[after] == ']' and blankFrom(s, after + 1)) return .{ .kind = kind, .len = after + 1 };
+    }
+    return null;
 }
 
 /// The kind (1 to 7) of HTML block `s` starts (§4.6), or null; kind 7
@@ -308,6 +322,12 @@ test "a table row's cells and a delimiter row" {
     try testing.expectEqual(1, delimiterRow("---"));
     try testing.expectEqual(1, delimiterRow("-\x0b"));
     try testing.expectEqual(null, delimiterRow("| -x- |"));
+}
+
+test "an alert's marker is its kind alone on the line, in any case" {
+    try testing.expectEqual(Alert{ .kind = .note, .len = 7 }, alert("[!NOTE]").?);
+    try testing.expectEqual(Alert{ .kind = .caution, .len = 10 }, alert("[!Caution] \t").?);
+    for ([_][]const u8{ "[!NOTE", "[!NOTES]", "[!]", "[NOTE]", "[!NOTE] a", "[!NOTE]:", "[! NOTE]", "" }) |s| try testing.expectEqual(null, alert(s));
 }
 
 test "the block starts each recognizer reads" {

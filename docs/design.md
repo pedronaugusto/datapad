@@ -14,7 +14,7 @@ extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 leading `---` or `+++` block given as the first block, its lines as text;
 datapad reads neither the YAML nor the TOML); what GitHub reads past GFM's spec, each a flag
-(`.github` sets them with GFM's): heading ids; the HTML writer, CommonMark's
+(`.github` sets them with GFM's): heading ids and alerts; the HTML writer, CommonMark's
 reference HTML byte for byte, safe by default (raw HTML omitted, `javascript:`,
 `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
 write both as they are.
@@ -22,7 +22,7 @@ write both as they are.
 Out, by decision:
 
 - Footnotes, definition lists, math, superscript, heading attributes, smart
-  punctuation, alerts: in neither spec. The block and inline layers take a
+  punctuation: in neither spec. The block and inline layers take a
   construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
   events with a stack, as every renderer does anyway, and one that wants other
@@ -96,6 +96,18 @@ its name.
 
 The page keeps what depends on nesting (tight lists, an image's alternative text, a table's head) and checks that a
 container's exit follows its enter, in every build.
+
+## Alerts
+
+GitHub's alert is a block quote that says how it is meant: `> [!NOTE]`, or `TIP`, `IMPORTANT`, `WARNING` or `CAUTION`,
+alone on its first line. The block pass reads it, when the quote's first paragraph closes: the quote's record becomes an
+alert's and the line leaves the paragraph, as a definition does, so what is left is read as any paragraph is. It is a
+node of its own and not a flag of the quote, so a reader that knows no alerts is told by its `switch`. The marker is in no
+event, and the node has its span.
+
+GitHub publishes no grammar for it, only that an alert is no part of another block, so the reading is the narrow one:
+the quote is held by nothing, the marker is on its own first line, whatever case it is in, with only spaces after it,
+and an alert that would hold nothing is the quote it is written as.
 
 ## Heading ids
 

@@ -8,6 +8,8 @@ const front_matter = @import("front_matter.zig");
 
 pub const Kind = enum(u8) {
     block_quote,
+    /// GitHub's alert: a block quote whose first line says which.
+    alert,
     list,
     item,
     paragraph,
@@ -22,13 +24,15 @@ pub const Kind = enum(u8) {
     front_matter,
 };
 
+/// GitHub's kinds of alert.
+pub const Alert = enum(u8) { note, tip, important, warning, caution };
 /// A heading's level, `#` to `######`.
 pub const Level = aegis.int.Ranged(u8, 1, 6);
 /// Which of CommonMark's seven kinds of HTML block (§4.6).
 pub const HtmlKind = aegis.int.Ranged(u8, 1, 7);
 
 kind: Kind,
-/// How many containers (block quotes, lists, list items) hold it.
+/// How many containers (block quotes, alerts, lists, list items) hold it.
 depth: u16,
 /// From its first marker to its last byte: a block quote's first `>`, a
 /// list's or an item's first marker, a fence, a heading's `#`, a
@@ -49,6 +53,9 @@ pub const Data = union(enum) {
     /// none, and for an indented block.
     code: struct { fenced: bool, info: Span },
     html: HtmlKind,
+    /// An alert's kind, and the `[!NOTE]` that says it, no part of any block
+    /// the alert holds.
+    alert: struct { kind: Alert, marker: Span },
     /// A table's columns: its delimiter row's cells.
     table: u32,
     /// Front matter's language.

@@ -20,11 +20,15 @@ pub const Extensions = packed struct {
     front_matter: bool = false,
     /// GitHub: each heading an id, made of its text (`Events.headingId`).
     heading_ids: bool = false,
+    /// GitHub: a block quote that starts with `[!NOTE]`, or another of its
+    /// kinds, on a line of its own is an alert.
+    alerts: bool = false,
 
     /// CommonMark, and nothing past it.
     pub const commonmark: Extensions = .{};
     /// What GFM's spec adds to CommonMark's.
     pub const gfm: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true };
-    /// `gfm`, and what GitHub reads past its spec: heading ids.
-    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true };
+    /// `gfm`, and what GitHub reads past its spec: heading ids and
+    /// alerts.
+    pub const github: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .heading_ids = true, .alerts = true };
 };

@@ -6,6 +6,7 @@ const std = @import("std");
 const shakedown = @import("shakedown");
 const Document = @import("../Document.zig");
 const Span = @import("../Span.zig");
+const Extensions = @import("../Extensions.zig").Extensions;
 const Block = Document.Block;
 
 const testing = std.testing;
@@ -15,12 +16,13 @@ const gen = shakedown.gen;
 const prefixes = [_][]const u8{ "", "", "", "> ", ">", "- ", "* ", "+ ", "1. ", "2) ", "10. ", "  ", "   ", "    ", "\t", " \t", "-\t", ">\t", ">  ", "-   " };
 /// What follows on the line.
 const bodies = [_][]const u8{
-    "",       "a",     "b c",    "# h",            "## h ##", "###### h", "####### h", "===",     "---",
-    "***",    "- - -", "```",    "```zig",         "~~~",     "````",     "``` a`b",   "[a]: /u", "[B  b]:",
-    "/u 't'", "<x>",   "\"t",    "[a]",            "<div>",   "</div>",   "<!--",      "-->",     "<?p",
-    "?>",     "<pre>", "</pre>", "<a href=\"x\">", "<!X",     ">",        "<![CDATA[", "]]>",     "  ",
-    "\t",     "x\ty",  "1",      "\x00",           "\xff",
+    "",        "a",        "b c",    "# h",            "## h ##", "###### h", "####### h", "===",     "---",
+    "***",     "- - -",    "```",    "```zig",         "~~~",     "````",     "``` a`b",   "[a]: /u", "[B  b]:",
+    "/u 't'",  "<x>",      "\"t",    "[a]",            "<div>",   "</div>",   "<!--",      "-->",     "<?p",
+    "?>",      "<pre>",    "</pre>", "<a href=\"x\">", "<!X",     ">",        "<![CDATA[", "]]>",     "  ",
+    "\t",      "x\ty",     "1",      "\x00",           "\xff",
     "é",
+    "[!NOTE]", "> [!tip]",
 };
 const endings = [_][]const u8{ "\n", "\n", "\n", "\r\n", "\r" };
 
@@ -43,12 +45,16 @@ fn put(to: []u8, bytes: []const u8) usize {
 }
 
 fn isContainer(k: Block.Kind) bool {
-    return k == .block_quote or k == .list or k == .item;
+    return k == .block_quote or k == .alert or k == .list or k == .item;
 }
 
-/// Every guarantee of the table over `text`.
+/// Every guarantee of the table over `text`, read as GFM and as GitHub does.
 fn check(text: []const u8) !void {
-    var document = try Document.parse(testing.allocator, text, .{});
+    for ([_]Extensions{ .gfm, .github }) |extensions| try checkAs(text, extensions);
+}
+
+fn checkAs(text: []const u8, extensions: Extensions) !void {
+    var document = try Document.parse(testing.allocator, text, .{ .extensions = extensions });
     defer document.deinit();
     const length: Span.Offset = .fromRaw(@intCast(text.len));
     const blocks = document.blocks();
@@ -94,6 +100,11 @@ fn check(text: []const u8) !void {
             .heading => if (b.data.heading.setext) try testing.expect(b.line_count >= 1) else try testing.expectEqual(1, b.line_count),
             .thematic_break => try testing.expectEqual(0, b.line_count),
             .paragraph => try testing.expect(b.line_count > 0),
+            // An alert holds a block, on the lines after its marker.
+            .alert => {
+                try testing.expect(i + 1 < blocks.len and blocks[i + 1].depth == b.depth + 1);
+                try testing.expect(b.data.alert.marker.end.compare(blocks[i + 1].span.start) == .lt);
+            },
             else => {},
         }
     }
@@ -137,6 +148,8 @@ test "the guarantees on the spec's block shapes" {
         "[a]: /u 't'\n[a]: /v\n",
         "> ```\n> a\n\nb\n",
         "1. a\n\n   b\n2. c\n",
+        "> [!NOTE]\n> a\n> [b]: /u\n>\n> - c\n",
+        "> [!NOTE]\n> [b]: /u\n",
     };
     for (texts) |t| try check(t);
 }

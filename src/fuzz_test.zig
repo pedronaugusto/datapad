@@ -31,6 +31,7 @@ const examples = [_][]const u8{
     "[a](JavaScript:x) [b](<vb&#115;cript\\:x>) ![c](dat&#x61;&colon;,x) [d][e] <file:x> [[File:x|y]]\n\n[e]: java&Tab;script:x\n",
     "| <http://x/a\\|b> www.a.b/c\\|d <b t=\"\\|\"> `\\|` [l\\|m] [n](\\| \"\\\\|\") [[t\\|l]] |\n|---|\n\n[l|m]: /u\n",
     "*a **a b a** a* _a_ __b__ a_b_ [ (]( [a](<b ![[]() [a](b ```",
+    "> [!NOTE]\n> text\n> - item\n\n> [!tip]\n\n>  [!CAUTION] \n>\n> # h\n",
     "# a\n# a\n# a-1\n# `a` ![b](c)\n[x](#a)\n",
 };
 
@@ -44,6 +45,7 @@ fn extensionsFrom(s: *shakedown.Source) Extensions {
         .wikilinks = gen.boolean(s),
         .front_matter = gen.boolean(s),
         .heading_ids = gen.boolean(s),
+        .alerts = gen.boolean(s),
     };
 }
 

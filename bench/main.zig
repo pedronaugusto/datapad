@@ -26,7 +26,7 @@ const spec = @embedFile("commonmark_spec");
 const Error = datapad.Document.ParseError || error{ExpansionTooLarge} || Io.Writer.Error;
 
 /// Every extension on: what the corpora and the shapes may hold.
-const all: datapad.Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .front_matter = true, .heading_ids = true };
+const all: datapad.Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .front_matter = true, .heading_ids = true, .alerts = true };
 
 /// One row's document and what it does with it.
 const Context = struct {

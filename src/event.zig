@@ -47,6 +47,9 @@ pub const Link = struct {
 pub const Node = union(enum) {
     paragraph,
     block_quote,
+    /// GitHub's alert, a block quote that says how it is meant. Its marker,
+    /// `[!NOTE]`, is no event: `marker` is where it is.
+    alert: struct { kind: Block.Alert, marker: Span },
     heading: struct { level: Block.Level, setext: bool },
     list: struct { ordered: bool, start: u32, tight: bool, marker: u8 },
     item,

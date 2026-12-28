@@ -13,7 +13,7 @@ const Extensions = @import("../Extensions.zig").Extensions;
 const testing = std.testing;
 const gen = shakedown.gen;
 
-const prefixes = [_][]const u8{ "", "", "", "", "> ", "- ", "1. ", "    ", "# ", "\t" };
+const prefixes = [_][]const u8{ "", "", "", "", "> ", "- ", "1. ", "    ", "# ", "\t", "> [!NOTE]\n> " };
 const pieces = [_][]const u8{
     "a",     "b c",   " ",         "  ",     "\t",    "*",        "**",        "***",          "_",       "__",
     "`",     "``",    "[",         "]",      "](/u)", "](<a b>)", "](/u 't')", "[x]",          "[x][]",   "[y][x]",
@@ -134,6 +134,7 @@ test "the events' guarantees hold on generated text" {
                 .wikilinks = gen.intRange(s, u8, 0, 1) == 1,
                 .front_matter = gen.intRange(s, u8, 0, 1) == 1,
                 .heading_ids = gen.intRange(s, u8, 0, 1) == 1,
+                .alerts = gen.intRange(s, u8, 0, 1) == 1,
             };
             try check(draw(s, &buffer), extensions);
         }

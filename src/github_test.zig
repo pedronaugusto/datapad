@@ -1,4 +1,4 @@
-//! What GitHub reads past GFM's spec: heading ids. The events, the HTML, and
+//! What GitHub reads past GFM's spec: heading ids and alerts. The events, the HTML, and
 //! what a stranger's text may not do with them: name an element of the page
 //! around it, or give two elements one name.
 const std = @import("std");
@@ -8,6 +8,7 @@ const Events = @import("Events.zig");
 const Extensions = @import("Extensions.zig").Extensions;
 const html = @import("html.zig");
 const dump = @import("testing/events.zig");
+const blocks = @import("testing/dump.zig");
 
 const testing = std.testing;
 
@@ -119,6 +120,93 @@ test "ids stay as they are until the stream ends, for a table of contents" {
     for ([_][]const u8{ "b", "a", "a-1" }, contents) |want, got| try testing.expectEqualStrings(want, got);
 }
 
+const alerts: Document.Options = .{ .extensions = .{ .alerts = true } };
+
+test "a quote whose first line is an alert's marker is an alert, and the line no part of what it holds" {
+    try blocks.expect("> [!NOTE]\n> Useful *information*.\n>\n> - a\n", alerts,
+        \\alert note
+        \\  para
+        \\    |Useful *information*.
+        \\  list - tight
+        \\    item
+        \\      para
+        \\        |a
+        \\
+    );
+    // In any case, indented, with spaces after it; what follows may be lazy, or any other block.
+    try blocks.expect("  >  [!Tip]  \nlazy\n\n> [!WARNING]\n>\n> # h\n\n>[!caution]\n> ```\n> c\n", alerts,
+        \\alert tip
+        \\  para
+        \\    |lazy
+        \\alert warning
+        \\  h1
+        \\    |h
+        \\alert caution
+        \\  code ``
+        \\    |c
+        \\
+    );
+    // The paragraph left is read as one is: its definitions are taken.
+    try blocks.expect("> [!IMPORTANT]\n> [a]: /u\n> b\n", alerts,
+        \\alert important
+        \\  para
+        \\    |b
+        \\
+    );
+}
+
+test "no alert: the flag off, no kind, more on the line, not the first line, held by another block, holding nothing" {
+    const quote =
+        \\quote
+        \\  para
+        \\    |[!NOTE]
+        \\
+    ;
+    try blocks.expect("> [!NOTE]\n", alerts, quote);
+    try blocks.expect("> [!NOTE]\n>\n\n", alerts, quote);
+    try blocks.expect(">\n> [!NOTE]\n", alerts, quote);
+    for ([_][]const u8{ "> [!NOTE] a\n> b\n", "> [!OTHER]\n> b\n", "> a\n> [!NOTE]\n> b\n", ">\n> [!NOTE]\n> b\n", "> [a]: /u\n> [!NOTE]\n> b\n", "- > [!NOTE]\n  > b\n", "> > [!NOTE]\n> > b\n", "> [!NOTE]\n> ===\n", "[!NOTE]\nb\n" }) |text| {
+        var document = try Document.parse(testing.allocator, text, alerts);
+        defer document.deinit();
+        for (document.blocks()) |b| if (b.kind == .alert) {
+            std.log.err("{s}: read as an alert", .{text});
+            return error.TestUnexpectedResult;
+        };
+    }
+    var document = try Document.parse(testing.allocator, "> [!NOTE]\n> b\n", .{});
+    defer document.deinit();
+    try testing.expectEqual(.block_quote, document.blocks()[0].kind);
+}
+
+test "an alert's events say its kind and where its marker is" {
+    const text = "a\n\n>  [!Note]\t\n> b\n";
+    var document = try Document.parse(testing.allocator, text, alerts);
+    defer document.deinit();
+    var events = try Events.init(testing.allocator, &document);
+    defer events.deinit();
+    var seen: usize = 0;
+    while (try events.next()) |e| switch (e.kind) {
+        .enter, .exit => |n| if (n == .alert) {
+            seen += 1;
+            try testing.expectEqual(.note, n.alert.kind);
+            try testing.expectEqualStrings("[!Note]", n.alert.marker.of(text));
+            try testing.expectEqualStrings(">  [!Note]\t\n> b", e.span.of(text));
+        },
+        else => {},
+    };
+    try testing.expectEqual(2, seen);
+}
+
+test "an alert's HTML is GitHub's, but its icon" {
+    try expectHtml("> [!WARNING]\n> a\n", .{ .parse = alerts },
+        \\<div class="markdown-alert markdown-alert-warning">
+        \\<p class="markdown-alert-title">Warning</p>
+        \\<p>a</p>
+        \\</div>
+        \\
+    );
+}
+
 test "rendering frees everything at every failing allocation" {
-    try expectFreed("# a\n\n# a\n\n[x](#a)\n", .github);
+    try expectFreed("# a\n\n# a\n\n[x](#a)\n\n> [!NOTE]\n> b\n\n> [!NOTE]\n", .github);
 }
