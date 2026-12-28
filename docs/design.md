@@ -128,6 +128,12 @@ reference reaches from the text is not given, one named only by itself included;
 The number is given when the reference is, so it needs no pass before. What cannot be known then is how often a footnote
 will be named later: a reference in a footnote after it is in no link back at its end.
 
+Three things are not as cmark-gfm has them. It numbers the references in the order they are written, one in a definition
+in its place, so it gives a footnote that only one never named names; here the text's come first and lead to all that is
+given. It writes a `[^label]` that no footnote has as it is, where here that is no
+construct and what is in the brackets is read as any text is. And a link whose text holds a reference stays a link there,
+one inside the other.
+
 The HTML is cmark-gfm's, but for its ids: `fn:1`, `fnref:1`, `fnref:1:2`. They are of numbers, so no label is in one, and
 of a colon, which a heading's id never has, so none of the text's elements has another's.
 

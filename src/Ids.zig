@@ -59,8 +59,8 @@ root: Child = .{ .index = 0, .entry = true },
 const most_number = "-4294967295".len;
 
 /// The bytes the id of a heading of `written` bytes may take. A character's
-/// lower case is at most half as long again as it is, and a reference is
-/// longer than what it stands for.
+/// lower case is at most half as long again as it is, and a reference stands
+/// for at most six bytes for five of its own (`&nGt;`).
 pub fn room(written: usize) usize {
     return 2 *| written +| most_number;
 }

@@ -8,9 +8,12 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Breaking
 
-- `Events.Node` has `alert` and `footnote`, and so have `Document.Block.Kind` and `Document.Block.Data`;
-  `Events.Event.Kind` has `footnote_reference` and `math`. A `switch` over one of them names the new ones. None is given
-  unless `Extensions.alerts`, `Extensions.footnotes` or `Extensions.math` is set.
+- Four unions and enums have new members: `Events.Node.alert`, `Events.Node.footnote`,
+  `Events.Event.Kind.footnote_reference`, `Events.Event.Kind.math`, `Document.Block.Kind.alert`,
+  `Document.Block.Kind.footnote`, `Document.Block.Data.alert` and `Document.Block.Data.footnote`. An exhaustive `switch`
+  over one of them names the new ones. `datapad.Node` is `Events.Node`, and `datapad.Event` is `Events.Event`.
+  None is given unless `Extensions.alerts`, `Extensions.footnotes` or `Extensions.math` is set. The integers of
+  `Document.Block.Kind` after `block_quote` are others, and `Extensions` is 11 bits wide where it was 7.
 
 ### Added
 

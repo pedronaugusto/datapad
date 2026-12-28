@@ -27,8 +27,9 @@ pub const Options = struct {
     /// those ids apart from the ids and the script names of the page around
     /// them, and two texts on one page apart where each has its own. With
     /// `Extensions.heading_ids` a link to `#name` is written to the id with
-    /// it. Empty for a text that is trusted, whose links from elsewhere name
-    /// its headings as they are.
+    /// it, whatever `name` is: an id in raw HTML, which `unsafe` writes as it is,
+    /// is led to only where this is empty. Empty for a text that is trusted,
+    /// whose links from elsewhere name its headings as they are.
     id_prefix: []const u8 = "user-content-",
 };
 
