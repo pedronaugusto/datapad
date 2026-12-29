@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Breaking
 
 - `Events.Node`, `Events.Event.Kind`, `Document.Block.Kind` and `Document.Block.Data` have new members:
@@ -38,6 +40,7 @@ follow [Semantic Versioning](https://semver.org/).
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Every name a module exports has a doc comment.
+- Pins aegis 0.7.0 and xenoglyph 0.8.0.
 
 ## [0.2.0] - 2026-12-25
 
