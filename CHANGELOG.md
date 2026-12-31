@@ -8,10 +8,13 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Breaking
 
-- `Events.Node`, `Events.Event.Kind`, `Document.Block.Kind` and `Document.Block.Data` have new members: `definition_list`,
-  `definition_term`, `definition` and `div`, in `Events.Node` also `superscript`, `subscript`, `highlight` and `insert`, and in
-  `Events.Event.Kind` `emoji`. None is given unless its extension is set. A heading's payload has `attributes`. Migration: an
-  exhaustive `switch` over one of them names the new ones. `Extensions` is 20 bits wide where it was 11.
+- `Node` (also `Events.Node`) and `Document.Block.Kind` have new members: `definition_list`, `definition_term`,
+  `definition` and `div`, in `Node` also `superscript`, `subscript`, `highlight` and `insert`. `Document.Block.Data` has
+  `definition` and `div`, and `Event.Kind` (also `Events.Event.Kind`) has `emoji`. None is given unless its extension is
+  set. Migration: an exhaustive `switch` over one of them names the new ones.
+- The payload of a heading, `Node.heading`, `Events.Node.heading` and `Document.Block.Data.heading`, has `attributes`.
+- `html.Page.Container` has new members: `definition`, `tight_definition` and `div`.
+- `Extensions` is 20 bits wide where it was 11. Private state is new in `Events.inlines`.
 
 ### Added
 
