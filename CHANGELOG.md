@@ -24,6 +24,7 @@ follow [Semantic Versioning](https://semver.org/).
 - `Extensions.definition_lists`: terms with `: text` under them.
 - `Extensions.fenced_divs`: `::: name` to `:::`, a container with a name of its author's.
 - `Document.Options.resolver`: a `Resolver` says where a reference with no definition leads; `Events.target` gives it.
+- `markdown.write` and `markdown.Page`: a document's events written as Markdown that gives the same HTML.
 - `html.Options.raw_html`: the safe page writes raw HTML as text. `html.Options.source_positions`: each block's tag says where
   it is in the text. `html.Options.class_prefix` starts every class the text chooses.
 

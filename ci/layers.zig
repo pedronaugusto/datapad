@@ -16,7 +16,7 @@ pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "stream state", .patterns = &.{ "src/Ids.zig", "src/Footnotes.zig" } },
     .{ .name = "resolution", .patterns = &.{"src/resolve.zig"} },
     .{ .name = "events", .patterns = &.{"src/Events.zig"} },
-    .{ .name = "writers", .patterns = &.{"src/html.zig"} },
+    .{ .name = "writers", .patterns = &.{ "src/html.zig", "src/markdown.zig" } },
     .{ .name = "public", .patterns = &.{"src/datapad.zig"} },
 };
 
@@ -75,5 +75,6 @@ pub const required = [_][]const u8{
     "src/resolve.zig",
     "src/Events.zig",
     "src/html.zig",
+    "src/markdown.zig",
     "src/datapad.zig",
 };

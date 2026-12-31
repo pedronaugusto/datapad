@@ -55,4 +55,22 @@ fn writing(gpa: std.mem.Allocator) !void {
     try page.finish();
     std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> world, <a href=\"\" rel=\"nofollow\">click</a></p>\n"));
     // --- README:html ---
+    try writingMarkdown(gpa);
+}
+
+fn writingMarkdown(gpa: std.mem.Allocator) !void {
+    // --- README:markdown ---
+    const text = "Notes\n=====\n* one\n* *two* <!-- draft -->, [three][x]\n\n[x]: /three\nThe end\n";
+    var document = try datapad.Document.parse(gpa, text, .{});
+    defer document.deinit();
+    var events = try datapad.Events.init(gpa, &document);
+    defer events.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    // An event at a time, to change what is written: here the comment is left out.
+    var page: datapad.markdown.Page = .init(&out.writer, &events);
+    while (try events.next()) |event| if (event.kind != .html) try page.event(event);
+    try page.finish();
+    std.debug.assert(std.mem.eql(u8, out.written(), "Notes\n===\n\n* one\n* *two* , [three][x]\n\nThe end\n\n[x]: /three\n"));
+    // --- README:markdown ---
 }

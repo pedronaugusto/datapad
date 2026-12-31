@@ -14,6 +14,7 @@ pub const Emoji = Events.Emoji;
 pub const Resolver = @import("Resolver.zig");
 pub const Attributes = @import("Attributes.zig");
 pub const html = @import("html.zig");
+pub const markdown = @import("markdown.zig");
 
 test {
     _ = Span;
@@ -25,4 +26,5 @@ test {
     _ = Resolver;
     _ = Attributes;
     _ = html;
+    _ = markdown;
 }

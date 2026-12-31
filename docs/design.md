@@ -1,8 +1,9 @@
 # Design
 
 datapad reads CommonMark 0.31.2 and GitHub Flavored Markdown into a stream of
-events, each with its exact span in the text, and writes them as HTML. It
-depends on aegis and xenoglyph, does no I/O, and parses bytes it is given.
+events, each with its exact span in the text, and writes them as HTML or as
+Markdown again. It depends on aegis and xenoglyph, does no I/O, and parses
+bytes it is given.
 
 This describes the implementation in this repository. Change it with the code
 whenever an owner, invariant or decision changes.
@@ -19,7 +20,7 @@ read and neither spec has, each a flag no set holds: heading attributes, smart p
 superscript, subscript, highlight, insert, emoji by name, definition lists and fenced divs;
 the HTML writer, CommonMark's reference HTML byte for byte, safe by default (raw
 HTML omitted, `javascript:`, `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
-write both as they are.
+write both as they are; and the Markdown writer.
 
 Out, by decision:
 
@@ -29,8 +30,6 @@ Out, by decision:
 - Other writers (man, LaTeX, a terminal), syntax highlighting of code
   blocks (datapad gives the info string).
 - Reading files: datapad parses bytes it is given.
-
-Not here yet: a writer that gives CommonMark back.
 
 ## Layers
 
@@ -51,7 +50,7 @@ stay in their layer or go down.
 | Footnotes | `Footnotes.zig`: the footnotes named so far, their numbers, and which are still to be given. |
 | Resolution | `resolve.zig`: what a destination, a title or an info string means, its escapes and references resolved. |
 | Events | `Events.zig`: the pull iterator over blocks and leaves. |
-| Writers | `html.zig`. |
+| Writers | `html.zig`, `markdown.zig`. |
 | Public | `datapad.zig`. |
 
 `tools/generate.zig` writes `scan/entities.zig` from WHATWG's entities.json; the
@@ -99,6 +98,22 @@ its name.
 
 The page keeps what depends on nesting (tight lists, an image's alternative text, a table's head) and checks that a
 container's exit follows its enter, in every build.
+
+## Writing Markdown
+
+`markdown.write` gives a document's events back as Markdown that reads as they do, under the
+extensions it was parsed with: rendered, it gives the HTML the text gives. It is the text laid
+out one way, not the text again. What an inline is stays as it was written, copied by its span:
+a link's kind, an emphasis's character, an escape, a reference. How blocks stand is the
+writer's: a blank line between two, `===` or `---` under a heading that was underlined, code
+between fences longer than any in it, a list's own marker, the link definitions at the end.
+What is written of both specs' examples and of Markdown mutated is the same when it is written again.
+
+A character is escaped only in text of the caller's (`Page.text`). In the document's own, a line
+that would start a block is instead placed as the text had to place it: indented under the
+paragraph's first line, or under a link definition, where an indented line is a paragraph's. HTML that never
+ends takes in all after it, so the definitions stand before it. The few documents that have no Markdown but
+their own text are listed at the head of `markdown.zig`.
 
 ## Alerts
 
@@ -320,6 +335,9 @@ owns the whole operation, so its diagnostics get either.
 
 - Conformance: every example of the CommonMark 0.31.2 spec and every extension
   example of the GFM spec, read from the specs as published, byte for byte.
+- The Markdown writer: every example of both specs, and Markdown made of every
+  construct's pieces under every set of extensions, written and read again,
+  gives the HTML it gave.
 - Pathological inputs: cmark's and cmark-gfm's, held to the work bound and to the
   HTML cmark's test expects, and datapad's own, held to the bound.
 - Properties: the block table's guarantees over generated Markdown; the stream's

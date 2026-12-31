@@ -23,6 +23,13 @@
       "imports": [
         "datapad"
       ]
+    },
+    "zig build docs -- markdown": {
+      "source": "examples/usage.zig",
+      "region": "markdown",
+      "imports": [
+        "datapad"
+      ]
     }
   }
 }

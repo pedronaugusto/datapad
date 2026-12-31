@@ -2,7 +2,7 @@
 
 datapad is a CommonMark and GitHub Flavored Markdown parser for Zig: a pull parser whose every event, and every part
 of one (a link's destination, title and label, a code block's info string, a table cell), carries its exact byte span,
-and an HTML writer that gives CommonMark's reference output, safe by default.
+an HTML writer that gives CommonMark's reference output, safe by default, and a Markdown writer.
 
 ## Install
 
@@ -72,6 +72,27 @@ while (try events.next()) |event| {
 }
 try page.finish();
 std.debug.assert(std.mem.eql(u8, out.written(), "<p><em>Hello</em> world, <a href=\"\" rel=\"nofollow\">click</a></p>\n"));
+```
+<!-- END GENERATED -->
+
+`markdown.write` writes a document as Markdown again, laid out one way:
+
+<!-- BEGIN GENERATED zig build docs -- markdown -->
+```zig
+const datapad = @import("datapad");
+
+const text = "Notes\n=====\n* one\n* *two* <!-- draft -->, [three][x]\n\n[x]: /three\nThe end\n";
+var document = try datapad.Document.parse(gpa, text, .{});
+defer document.deinit();
+var events = try datapad.Events.init(gpa, &document);
+defer events.deinit();
+var out: std.Io.Writer.Allocating = .init(gpa);
+defer out.deinit();
+// An event at a time, to change what is written: here the comment is left out.
+var page: datapad.markdown.Page = .init(&out.writer, &events);
+while (try events.next()) |event| if (event.kind != .html) try page.event(event);
+try page.finish();
+std.debug.assert(std.mem.eql(u8, out.written(), "Notes\n===\n\n* one\n* *two* , [three][x]\n\nThe end\n\n[x]: /three\n"));
 ```
 <!-- END GENERATED -->
 
@@ -179,16 +200,25 @@ names nothing in the page around the text. A link to `#setup` is written `#user-
 heading. `html.Options.class_prefix` starts the classes a text chooses the same way. Two texts on one page take a prefix
 each; a text you trust can take none.
 
+## Markdown
+
+`markdown.write` writes the events of a document as Markdown that gives the same HTML under the same extensions: a blank
+line between blocks, a space after a marker, code between fences, link definitions at the end. What the text writes
+within a line (a link's kind, an emphasis's character, an escape) is kept. `markdown.Page` is given an event at a time,
+as `html.Page` is; `Page.text` writes text of the caller's, escaped. A footnote nothing names is not written. HTML that
+never ends (`<!--` with no `-->`) takes in the footnotes, which come last. The head of `src/markdown.zig` names the few
+other texts whose HTML no Markdown laid out this way gives.
+
 ## Scope
 
-Out: a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
+Out: a tree (events are the API; a tree is a walk with a stack), writers other than HTML and Markdown,
 and reading files.
 
 ## Testing
 
 `bay test` runs the suite and the usage example. The specs are the reference: every one of CommonMark 0.31.2's 652
 examples, and every one of the GFM spec's 24 extension examples, read from the specs as they are published and
-compared byte for byte.
+compared byte for byte. Each is written as Markdown too, and what is written gives the example's HTML.
 
 cmark's and cmark-gfm's pathological inputs, 26 of them, and 18 shapes of datapad's own are held to a bound of 48
 steps per input byte, and each of cmark's to the HTML its test expects. Properties over generated Markdown hold the
