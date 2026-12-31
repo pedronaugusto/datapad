@@ -4,6 +4,9 @@
 //! (`javascript:`, `vbscript:`, `file:`, or `data:` other than an image
 //! type) gets an empty one. `unsafe` writes both as they are.
 //!
+//! What `unsafe` writes as it is can be written as text instead, and each
+//! block can say where in the text it is.
+//!
 //! `render` is a text to its HTML, `write` a document's events to theirs, and
 //! `Page` an event at a time, so that a caller changes what is written on the
 //! way.
@@ -14,12 +17,20 @@ const Events = @import("Events.zig");
 const Span = @import("Span.zig");
 const Limits = @import("Limits.zig");
 const resolve = @import("resolve.zig");
+const Attributes = @import("Attributes.zig");
 const chars = @import("scan/chars.zig");
 
 const Writer = std.Io.Writer;
 
 pub const Options = struct {
     unsafe: bool = false,
+    /// What the safe page writes for raw HTML: a comment saying it was left
+    /// out, or the HTML itself as text, for its reader to see.
+    raw_html: enum { omitted, escaped } = .omitted,
+    /// Each block's tag says where its text is, as cmark's does:
+    /// `data-sourcepos="1:1-3:12"`, its first line and column and its last,
+    /// from 1, a column in bytes.
+    source_positions: bool = false,
     /// How a soft line break is written.
     soft_break: enum { newline, space, br } = .newline,
     /// What starts every id the page writes for the text's own elements, as
@@ -31,6 +42,10 @@ pub const Options = struct {
     /// is led to only where this is empty. Empty for a text that is trusted,
     /// whose links from elsewhere name its headings as they are.
     id_prefix: []const u8 = "user-content-",
+    /// What starts every class the text chooses, a heading's attributes' and a
+    /// fenced div's: with it the text takes no style and no script of the page
+    /// around it. Empty for a text that is trusted.
+    class_prefix: []const u8 = "user-content-",
 };
 
 pub const Error = Writer.Error || error{ExpansionTooLarge};
@@ -147,7 +162,7 @@ pub const Page = struct {
     in_cell: bool = false,
 
     /// What is open, as far as what it holds is written by it.
-    pub const Container = enum(u8) { quote, list, tight_list, item, footnote };
+    pub const Container = enum(u8) { quote, list, tight_list, item, footnote, definition, tight_definition, div };
 
     /// What the pieces being joined are of.
     pub const Joined = enum { code, math, html };
@@ -282,8 +297,10 @@ pub const Page = struct {
         return page.depth != 0 and page.containers[page.depth - 1] == .footnote;
     }
 
-    /// Whether a paragraph here is in an item of a tight list.
+    /// Whether a paragraph here is in an item of a tight list, or in a tight
+    /// definition.
     fn inTightItem(page: *const Page) bool {
+        if (page.depth != 0 and page.containers[page.depth - 1] == .tight_definition) return true;
         return page.depth >= 2 and page.containers[page.depth - 1] == .item and page.containers[page.depth - 2] == .tight_list;
     }
 
@@ -301,14 +318,14 @@ pub const Page = struct {
         };
         if (!piece_of_joined) try page.endJoin();
         switch (e.kind) {
-            .enter => |n| try page.open(n, tag),
+            .enter => |n| try page.open(e.span, n, tag),
             .exit => |n| try page.close(n),
             .text => {
                 try page.escaped(e.span.of(source));
                 if (page.in_code_block) try page.put("\n");
             },
             .spaces => |n| {
-                if (page.in_html_block and !page.options.unsafe) return;
+                if (page.in_html_block and !page.options.unsafe and page.options.raw_html == .omitted) return;
                 try page.w.splatByteAll(' ', n);
                 page.started = true;
                 page.at_line_start = false;
@@ -318,6 +335,7 @@ pub const Page = struct {
                 var buffer: [8]u8 = undefined;
                 try page.escaped(resolve.referred(r, &buffer));
             },
+            .emoji => |emoji| try page.escaped(emoji.text()),
             .code => |part| {
                 if (piece_of_joined) {
                     try page.escaped(" ");
@@ -344,10 +362,13 @@ pub const Page = struct {
                     if (page.options.unsafe) {
                         try page.raw(part.of(source));
                         try page.put("\n");
+                    } else if (page.options.raw_html == .escaped) {
+                        try page.escaped(part.of(source));
+                        try page.put("\n");
                     }
                     return;
                 }
-                if (page.plain != 0) {
+                if (page.plain != 0 or (!page.options.unsafe and page.options.raw_html == .escaped)) {
                     if (piece_of_joined) try page.escaped("\n");
                     try page.piece(part.of(source));
                 } else if (page.options.unsafe) {
@@ -374,11 +395,54 @@ pub const Page = struct {
             .hard_break => if (page.plain != 0) try page.escaped(" ") else try page.put("<br />\n"),
             .rule => {
                 try page.cr();
-                try page.put("<hr />\n");
+                try page.put("<hr");
+                try page.position(e.span);
+                try page.put(" />\n");
             },
             // A task list item's marker, as GFM's spec writes it.
             .task => |done| if (page.plain == 0) try page.put(if (done) "<input checked=\"\" disabled=\"\" type=\"checkbox\"> " else "<input disabled=\"\" type=\"checkbox\"> "),
         }
+    }
+
+    /// Writes where a block of `span` is, in its tag, where the options ask.
+    fn position(page: *Page, span: Span) Writer.Error!void {
+        if (!page.options.source_positions) return;
+        const document = page.events.document;
+        const from = document.lineOf(span.start);
+        // The last byte, not the one past it: before the start where it has none.
+        const to = document.lineOf(span.end);
+        try page.w.print(" data-sourcepos=\"{d}:{d}-{d}:{d}\"", .{ from.line, from.column, to.line, to.column - 1 });
+    }
+
+    /// Writes the classes and the pairs of `attributes_text`, attributes in
+    /// braces, each class with the page's prefix. A pair's name is the text's
+    /// to choose, `onclick` or `style`, so the safe page leaves the pairs out.
+    /// `name` is a class before them.
+    fn own(page: *Page, name: []const u8, attributes_text: []const u8) Writer.Error!void {
+        var any = false;
+        if (name.len != 0) {
+            try page.put(" class=\"");
+            try escape(page.w, page.options.class_prefix);
+            try unescaped(page.w, name);
+            any = true;
+        }
+        var list: Attributes = .of(attributes_text);
+        while (list.next()) |a| switch (a) {
+            .class => |class| {
+                try page.put(if (any) " " else " class=\"");
+                try escape(page.w, page.options.class_prefix);
+                try escape(page.w, class);
+                any = true;
+            },
+            .id, .pair => {},
+        };
+        if (any) try page.put("\"");
+        if (!page.options.unsafe) return;
+        list = .of(attributes_text);
+        while (list.next()) |a| switch (a) {
+            .pair => |pair| try page.attribute(pair.name, pair.value),
+            .id, .class => {},
+        };
     }
 
     /// Writes the `id` of one of the text's elements: the page's prefix, then
@@ -442,7 +506,14 @@ pub const Page = struct {
         try page.put(end);
     }
 
-    fn open(page: *Page, n: Events.Node, tag: *const Tag) Writer.Error!void {
+    /// `openTag` for a block, which says where it is.
+    fn openBlock(page: *Page, start: []const u8, span: Span, tag: *const Tag, end: []const u8) Writer.Error!void {
+        try page.put(start);
+        try page.position(span);
+        try page.openTag("", tag, end);
+    }
+
+    fn open(page: *Page, span: Span, n: Events.Node, tag: *const Tag) Writer.Error!void {
         if (page.plain != 0) {
             // Inside an image's alt text only text counts.
             if (n == .image) page.plain += 1;
@@ -451,14 +522,14 @@ pub const Page = struct {
         switch (n) {
             .block_quote => {
                 try page.cr();
-                try page.openTag("<blockquote", tag, ">\n");
+                try page.openBlock("<blockquote", span, tag, ">\n");
                 page.push(.quote);
             },
             .alert => |a| {
                 try page.cr();
                 try page.put("<div class=\"markdown-alert markdown-alert-");
                 try page.put(@tagName(a.kind));
-                try page.openTag("\"", tag, ">\n<p class=\"markdown-alert-title\">");
+                try page.openBlock("\"", span, tag, ">\n<p class=\"markdown-alert-title\">");
                 try page.put(switch (a.kind) {
                     .note => "Note",
                     .tip => "Tip",
@@ -473,12 +544,12 @@ pub const Page = struct {
                 try page.cr();
                 try page.put(if (l.ordered) "<ol" else "<ul");
                 if (l.ordered and l.start != 1) try page.w.print(" start=\"{d}\"", .{l.start});
-                try page.openTag("", tag, ">\n");
+                try page.openBlock("", span, tag, ">\n");
                 page.push(if (l.tight) .tight_list else .list);
             },
             .item => {
                 try page.cr();
-                try page.openTag("<li", tag, ">");
+                try page.openBlock("<li", span, tag, ">");
                 page.push(.item);
             },
             .footnote => |f| {
@@ -488,22 +559,41 @@ pub const Page = struct {
                 var buffer: [name_room]u8 = undefined;
                 try page.put("<li");
                 if (tag.id == null) try page.ownId(footnoteName(&buffer, f.number, 0));
-                try page.openTag("", tag, ">\n");
+                try page.openBlock("", span, tag, ">\n");
                 page.push(.footnote);
             },
             .paragraph => if (!page.inTightItem()) {
                 try page.cr();
-                try page.openTag("<p", tag, ">");
+                try page.openBlock("<p", span, tag, ">");
+            },
+            .definition_list => {
+                try page.cr();
+                try page.openBlock("<dl", span, tag, ">\n");
+            },
+            .definition_term => try page.openBlock("<dt", span, tag, ">"),
+            .definition => |d| {
+                try page.openBlock("<dd", span, tag, ">");
+                page.push(if (d.tight) .tight_definition else .definition);
+            },
+            .div => |d| {
+                try page.cr();
+                try page.put("<div");
+                const info = d.info.of(page.events.document.text());
+                const braced = if (Attributes.find(info)) |at| at == 0 else false;
+                try page.own(if (braced) "" else resolve.firstWord(info), if (braced) info else "");
+                try page.openBlock("", span, tag, ">\n");
+                page.push(.div);
             },
             .heading => |h| {
                 try page.cr();
                 try page.w.print("<h{d}", .{h.level.widen(u8)});
                 if (tag.id == null) if (page.events.headingId()) |id| try page.ownId(id);
-                try page.openTag("", tag, ">");
+                try page.own("", h.attributes.of(page.events.document.text()));
+                try page.openBlock("", span, tag, ">");
             },
             .code_block => |c| {
                 try page.cr();
-                try page.openTag("<pre", tag, "><code");
+                try page.openBlock("<pre", span, tag, "><code");
                 const language = resolve.firstWord(c.info.of(page.events.document.text()));
                 if (language.len != 0) {
                     try page.put(" class=\"language-");
@@ -515,18 +605,23 @@ pub const Page = struct {
             },
             .html_block => {
                 try page.cr();
-                if (!page.options.unsafe) try page.put("<!-- raw HTML omitted -->");
+                if (!page.options.unsafe and page.options.raw_html == .omitted) try page.put("<!-- raw HTML omitted -->");
                 page.in_html_block = true;
             },
             .front_matter => {},
             .emphasis => try page.openTag("<em", tag, ">"),
             .strong => try page.openTag("<strong", tag, ">"),
             .strikethrough => try page.openTag("<del", tag, ">"),
-            .table, .table_head, .table_row, .table_cell => try page.openTable(n, tag),
+            .superscript => try page.openTag("<sup", tag, ">"),
+            .subscript => try page.openTag("<sub", tag, ">"),
+            .highlight => try page.openTag("<mark", tag, ">"),
+            .insert => try page.openTag("<ins", tag, ">"),
+            .table, .table_head, .table_row, .table_cell => try page.openTable(span, n, tag),
             .link => |l| {
                 try page.put("<a href=\"");
-                const own = if (tag.destination == null and page.events.document.extensions.heading_ids) resolve.fragment(page.events.document, l) else null;
-                if (own) |rest| {
+                const extensions = page.events.document.extensions;
+                const own_place = if (tag.destination == null and (extensions.heading_ids or extensions.heading_attributes)) resolve.fragment(page.events.document, l) else null;
+                if (own_place) |rest| {
                     try page.put("#");
                     try escapeHref(page.w, page.options.id_prefix);
                     try resolve.destination(page.w, page.events.document, rest, escapeHref);
@@ -546,15 +641,15 @@ pub const Page = struct {
     }
 
     /// Opens a table or a part of one.
-    fn openTable(page: *Page, n: Events.Node, tag: *const Tag) Writer.Error!void {
+    fn openTable(page: *Page, span: Span, n: Events.Node, tag: *const Tag) Writer.Error!void {
         switch (n) {
             .table => {
                 try page.cr();
-                try page.openTag("<table", tag, ">\n");
+                try page.openBlock("<table", span, tag, ">\n");
                 page.in_body = false;
             },
             .table_head => {
-                try page.openTag("<thead", tag, ">\n");
+                try page.openBlock("<thead", span, tag, ">\n");
                 page.in_head = true;
             },
             .table_row => {
@@ -562,7 +657,7 @@ pub const Page = struct {
                     try page.put("<tbody>\n");
                     page.in_body = true;
                 }
-                try page.openTag("<tr", tag, ">\n");
+                try page.openBlock("<tr", span, tag, ">\n");
             },
             .table_cell => |a| {
                 try page.put(if (page.in_head) "<th" else "<td");
@@ -572,7 +667,7 @@ pub const Page = struct {
                     .center => " align=\"center\"",
                     .right => " align=\"right\"",
                 });
-                try page.openTag("", tag, ">");
+                try page.openBlock("", span, tag, ">");
                 page.in_cell = true;
             },
             else => aegis.assert.never("a table's part is one of these"),
@@ -641,6 +736,21 @@ pub const Page = struct {
             .emphasis => try page.put("</em>"),
             .strong => try page.put("</strong>"),
             .strikethrough => try page.put("</del>"),
+            .superscript => try page.put("</sup>"),
+            .subscript => try page.put("</sub>"),
+            .highlight => try page.put("</mark>"),
+            .insert => try page.put("</ins>"),
+            .definition_list => try page.put("</dl>\n"),
+            .definition_term => try page.put("</dt>\n"),
+            .definition => {
+                page.pop();
+                try page.put("</dd>\n");
+            },
+            .div => {
+                page.pop();
+                try page.cr();
+                try page.put("</div>\n");
+            },
             .table => {
                 if (page.in_body) try page.put("</tbody>\n");
                 try page.put("</table>\n");
@@ -666,6 +776,10 @@ pub const Page = struct {
             if (given.len != 0) try page.attribute("title", given);
             return;
         }
+        if (page.events.target(link)) |target| {
+            if (target.title.len != 0) try page.attribute("title", target.title);
+            return;
+        }
         const written = page.events.title(link) orelse return;
         try page.put(" title=\"");
         try resolve.title(page.w, page.events.document, written, escape);
@@ -679,7 +793,8 @@ pub const Page = struct {
     /// endings in it) is percent-encoded, so it stays, and the URL has no scheme.
     fn destination(page: *Page, link: Events.Link, tag: *const Tag) Writer.Error!void {
         const document = page.events.document;
-        if (tag.destination) |given| {
+        const resolved = if (page.events.target(link)) |target| target.destination else null;
+        if (tag.destination orelse resolved) |given| {
             if (page.options.unsafe or !dangerous(given)) try escapeHref(page.w, given);
             return;
         }
@@ -785,7 +900,8 @@ fn unescaped(w: *Writer, bytes: []const u8) Writer.Error!void {
 
 /// A destination as `Events.writeDestination` writes it (unescaped, its references decoded:
 /// the URL it means), escaped for HTML. Any URL is written, one `write` leaves out by default
-/// too: a page of text it does not trust judges the URL of `Events.writeDestination` first.
+/// too: a page of text it does not trust judges the URL of `Events.writeDestination` first. A
+/// link the caller's `Resolver` resolved has none here: `Events.target` has it.
 pub fn writeDestination(w: *Writer, document: *const Document, link: Events.Link) Writer.Error!void {
     try resolve.destination(w, document, link, escape);
 }

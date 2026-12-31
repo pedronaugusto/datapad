@@ -454,3 +454,37 @@ test "dollars: never closed, one and two, with backticks and escapes between" {
         try expectCase(piece, text, .github, .{}, null);
     }
 }
+
+/// Every syntax at once.
+const every: Extensions = blk: {
+    var e: Extensions = .github;
+    for (@typeInfo(Extensions).@"struct".field_names) |name| @field(e, name) = true;
+    break :blk e;
+};
+
+test "quotes, dashes, marks and emoji: never matched, and all matched" {
+    const gpa = testing.allocator;
+    for ([_][]const u8{ "'a ", "a' ", "\"a", "'\"", "'a\" ", "--", "-", "- .", "...", "^a ", "a^b^", "==a ", "~a~~b", "++", ":a", ":tada:", ":", "*'a* " }) |piece| {
+        const text = try repeat(gpa, piece, 20000, "");
+        defer gpa.free(text);
+        try expectCase(piece, text, every, .{}, null);
+    }
+}
+
+test "attributes, terms and fenced divs: many, never closed, and as deep as the limit allows" {
+    const gpa = testing.allocator;
+    for ([_][]const u8{ "# {", "# a {#b}\n", "a {.b}\n=\n", "a\n: b\n\n", "a\n", "a\n\n: b\n\n", ": a\n", "::: a\n:::\n", ":::\n", "- ::: a\n\n" }) |piece| {
+        const text = try repeat(gpa, piece, 8000, "\n: c\n");
+        defer gpa.free(text);
+        try expectCase(piece, text, every, .{}, null);
+    }
+    // Nested to the limit, then lines that go on in all of them: text, fences too short to close one, blank ones.
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    for ([_][]const u8{ "a\n\n", ":::\n", "\n", "x\n: y\n" }) |line| {
+        text.clearRetainingCapacity();
+        for (0..1000) |_| try text.appendSlice(gpa, ":::: a\n");
+        for (0..20000) |_| try text.appendSlice(gpa, line);
+        try expectCase("lines in nested divs", text.items, every, deepest, null);
+    }
+}

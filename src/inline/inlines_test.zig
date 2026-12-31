@@ -371,7 +371,7 @@ test "a document keeps nothing of its options' pointers" {
 }
 
 /// Every construct there is: the most a leaf can hold.
-const every: Extensions = .{ .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .heading_ids = true, .alerts = true, .footnotes = true, .math = true };
+const every: Extensions = .{ .smart_punctuation = true, .superscript = true, .subscript = true, .highlight = true, .insert = true, .emoji = true, .tables = true, .task_lists = true, .strikethrough = true, .autolinks = true, .tagfilter = true, .wikilinks = true, .heading_ids = true, .alerts = true, .footnotes = true, .math = true };
 
 /// `text`'s events, counted, in memory exactly `Events.memory` bytes, which
 /// is held to what it says at most.
@@ -447,7 +447,7 @@ test "the shapes that fill a leaf's memory, and those that make inline parsers q
     // Each read once, in the memory sized for the leaf: emphasis on every
     // other byte, a link per four bytes, a bracket per byte, and the
     // openers that find no closer (backticks, comments, quotes, brackets).
-    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "a_ ", "&#", "\\", "<a@", "a@b.c ", "*@", "]@[@", "a@", "www.a.b ", "(http://a.b", "ab://", "<ab:>", "<ab:&lt;>", "[[a]]", "[[a|b]]", "[[a|", "~a~", "a\n", "a\\\n", "$", "$a$ ", "$$a$$", "$`a`$", "$*" };
+    const shapes = [_][]const u8{ "*a", "a*", "*", "_a_", "[]()", "[a]", "[", "![", "]", "`", "` ``", "<!--", "<a b='", "<?", "<![CDATA[", "*a **a ", "'a", "\"", "--", "...", "^a", "^a^", "~a~", "==a", "++a++", ":a:", "a_ ", "&#", "\\", "<a@", "a@b.c ", "*@", "]@[@", "a@", "www.a.b ", "(http://a.b", "ab://", "<ab:>", "<ab:&lt;>", "[[a]]", "[[a|b]]", "[[a|", "~a~", "a\n", "a\\\n", "$", "$a$ ", "$$a$$", "$`a`$", "$*" };
     for (shapes) |shape| _ = try countEvents(repeat(buffer, shape));
     // A footnote's references, what is read in each label taken off again.
     for ([_][]const u8{ "[^*]", "![^*]", "[^<a@b.c>]", "[^`*`]" }) |shape| {

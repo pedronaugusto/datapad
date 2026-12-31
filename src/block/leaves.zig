@@ -94,6 +94,38 @@ pub fn fenceClose(s: []const u8, char: u8, len: usize) bool {
     return n >= len and blankFrom(s, n);
 }
 
+/// A fenced div's opening, three colons or more: their number, and what
+/// follows them, trimmed, with any colons at its end taken off.
+pub const Div = struct { len: usize, info_start: usize, info_end: usize };
+
+fn colons(s: []const u8) usize {
+    var n: usize = 0;
+    while (n < s.len and s[n] == ':') n += 1;
+    return n;
+}
+
+pub fn divOpen(s: []const u8) ?Div {
+    const n = colons(s);
+    if (n < 3) return null;
+    var start = n;
+    while (start < s.len and chars.isSpaceOrTab(s[start])) start += 1;
+    var end = s.len;
+    while (end > start and (chars.isSpaceOrTab(s[end - 1]) or s[end - 1] == ':')) end -= 1;
+    // With nothing after them they close one.
+    return if (start == end) null else .{ .len = n, .info_start = start, .info_end = end };
+}
+
+/// The length of the colons that close a fenced div, alone on their line.
+pub fn divClose(s: []const u8) ?usize {
+    const n = colons(s);
+    return if (n >= 3 and blankFrom(s, n)) n else null;
+}
+
+/// Whether `s` starts a definition: a colon, a space or a tab, and text.
+pub fn isDefinition(s: []const u8) bool {
+    return s.len > 1 and s[0] == ':' and chars.isSpaceOrTab(s[1]) and !blankFrom(s, 1);
+}
+
 /// A list item's marker (§5.2): bullet or ordered, its start number, the
 /// delimiter or bullet character, and its width.
 pub const Marker = struct { ordered: bool, start: u32, char: u8, width: usize };
@@ -328,6 +360,16 @@ test "an alert's marker is its kind alone on the line, in any case" {
     try testing.expectEqual(Alert{ .kind = .note, .len = 7 }, alert("[!NOTE]").?);
     try testing.expectEqual(Alert{ .kind = .caution, .len = 10 }, alert("[!Caution] \t").?);
     for ([_][]const u8{ "[!NOTE", "[!NOTES]", "[!]", "[NOTE]", "[!NOTE] a", "[!NOTE]:", "[! NOTE]", "" }) |s| try testing.expectEqual(null, alert(s));
+}
+
+test "a fenced div opens with something after its colons, and closes with nothing" {
+    try testing.expectEqual(Div{ .len = 3, .info_start = 4, .info_end = 11 }, divOpen("::: warning ::: ").?);
+    try testing.expectEqual(Div{ .len = 4, .info_start = 4, .info_end = 8 }, divOpen("::::{.a}").?);
+    for ([_][]const u8{ "::", ":: a", ":::", "::: \t", "::: :::", "" }) |s| try testing.expectEqual(null, divOpen(s));
+    try testing.expectEqual(4, divClose(":::: \t").?);
+    for ([_][]const u8{ "::", "::: a", "" }) |s| try testing.expectEqual(null, divClose(s));
+    try testing.expect(isDefinition(": a") and isDefinition(":\ta"));
+    for ([_][]const u8{ ":", ":a", ": \t", "", ":: a" }) |s| try testing.expect(!isDefinition(s));
 }
 
 test "the block starts each recognizer reads" {

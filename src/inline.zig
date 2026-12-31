@@ -9,6 +9,7 @@ pub const html = @import("inline/html.zig");
 pub const autolink = @import("inline/autolink.zig");
 pub const reference = @import("inline/reference.zig");
 pub const extended = @import("inline/extended.zig");
+pub const smart = @import("inline/smart.zig");
 pub const delimiters = @import("inline/delimiters.zig");
 pub const links = @import("inline/links.zig");
 pub const Leaf = @import("inline/Leaf.zig");
@@ -21,6 +22,7 @@ test {
     _ = autolink;
     _ = reference;
     _ = extended;
+    _ = smart;
     _ = delimiters;
     _ = links;
     _ = Leaf;

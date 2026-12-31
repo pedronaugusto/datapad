@@ -15,6 +15,7 @@ const Cursor = @import("../scan/line.zig").Cursor;
 const Marks = @import("../scan/Marks.zig");
 const Block = @import("Block.zig");
 const leaves = @import("leaves.zig");
+const Attributes = @import("../Attributes.zig");
 const references = @import("references.zig");
 const front_matter = @import("front_matter.zig");
 
@@ -106,6 +107,9 @@ const Kind = enum {
     code_block,
     html_block,
     table,
+    definition_list,
+    definition,
+    div,
 
     fn record(k: Kind) Block.Kind {
         return switch (k) {
@@ -115,14 +119,18 @@ const Kind = enum {
     }
 
     fn container(k: Kind) bool {
-        return k == .block_quote or k == .list or k == .item or k == .footnote;
+        return switch (k) {
+            .block_quote, .list, .item, .footnote, .definition_list, .definition, .div => true,
+            else => false,
+        };
     }
 
     /// Whether a block of kind `k` may hold one of `child`.
     fn holds(k: Kind, child: Kind) bool {
         return switch (k) {
-            .document, .block_quote, .item, .footnote => child != .item,
+            .document, .block_quote, .item, .footnote, .definition, .div => child != .item and child != .definition,
             .list => child == .item,
+            .definition_list => child == .definition,
             else => false,
         };
     }
@@ -138,12 +146,16 @@ const Open = struct {
     /// The last line of its last closed child: a blank line after it, before
     /// the next child, makes a list loose (§5.3).
     last_child_end: ?u32 = null,
+    /// The records of its last child and of the one before it, as far as they
+    /// are known.
+    last_child: ?u32 = null,
+    before_last: ?u32 = null,
     has_children: bool = false,
     /// An alert: its marker's line, in the line table.
     marker_line: u32 = 0,
     /// A list item: the columns past its container's content its own
     /// content starts at (the marker's indentation, its width and the
-    /// spaces after it). A footnote: the four its content is indented by.
+    /// spaces after it), and a definition's as an item's. A footnote: the four its content is indented by.
     content: u32 = 0,
     /// A list: whether ordered, and its delimiter or bullet.
     ordered: bool = false,
@@ -154,6 +166,13 @@ const Open = struct {
     fence_len: usize = 0,
     fence_indent: u32 = 0,
     html: Block.HtmlKind = .literal(1),
+    /// A div: its colons are `fence_len`. Divs open right inside one another
+    /// are a run, which a line goes on in whatever is on it, so a line passes
+    /// it in one step: where it starts and, in the first of it, where it ends,
+    /// and the shortest fence from its start to this one.
+    run_start: usize = 0,
+    run_end: usize = 0,
+    shortest: usize = 0,
 };
 
 const Continued = enum { matched, failed, line_done };
@@ -195,6 +214,9 @@ const Pass = struct {
     next_nonspace_column: u32 = 0,
     indent: u32 = 0,
     blank: bool = false,
+    /// The line was read for a fence that closes a div, up to the next quote's
+    /// marker, and closes none.
+    closes_none: bool = false,
     /// No thematic break starts before this byte of the line: what rules
     /// one out was read up to here.
     no_break_before: u32 = 0,
@@ -357,6 +379,7 @@ const Pass = struct {
         p.place = .{};
         p.next_nonspace = 0;
         p.no_break_before = 0;
+        p.closes_none = false;
         p.consumed = false;
         const old_tip = p.stack.items.len - 1;
 
@@ -381,11 +404,14 @@ const Pass = struct {
             const content = p.stack.items[container + 1].content;
             switch (try p.continues(container + 1)) {
                 .matched => {
-                    container += 1;
+                    container = if (kind == .div) p.stack.items[container + 1].run_end else container + 1;
                     if (kind == .block_quote) quote = container;
-                    if (walk) |*w| if (kind == .list or kind == .item or kind == .footnote) {
-                        w.container = container;
-                        w.columns +|= content; // a list's is zero
+                    if (walk) |*w| switch (kind) {
+                        .list, .item, .footnote, .definition_list, .definition, .div => {
+                            w.container = container;
+                            w.columns +|= content; // a list's and a div's are zero
+                        },
+                        else => {},
                     };
                 },
                 .failed => break,
@@ -456,13 +482,21 @@ const Pass = struct {
             .document => aegis.assert.never("the document is never continued"),
             .block_quote => {
                 if (p.indent >= 4 or p.next_nonspace >= p.line.len or p.line[p.next_nonspace] != '>') return .failed;
+                // What follows the marker is not read for a fence yet.
+                p.closes_none = false;
                 p.advanceNextNonspace();
                 p.advance(1);
                 if (p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) p.advance(1);
                 return .matched;
             },
-            .list => return .matched,
-            .item, .footnote => {
+            .list, .definition_list => return .matched,
+            .div => {
+                const closed = p.divClosed(i) orelse return .matched;
+                p.extend(&p.stack.items[closed]);
+                while (p.stack.items.len > closed) try p.closeTip();
+                return .line_done;
+            },
+            .item, .footnote, .definition => {
                 if (p.blank) {
                     // An item may begin with one blank line, not two.
                     if (open.kind == .item and !open.has_children) return .failed;
@@ -502,6 +536,43 @@ const Pass = struct {
         }
     }
 
+    /// The open div the line closes, `first` the outermost it reached: the
+    /// innermost it goes on in whose fence is no longer than it. A code or HTML
+    /// block it goes on in takes it, and none closes.
+    fn divClosed(p: *Pass, first: usize) ?usize {
+        if (p.closes_none or p.blank or p.indent >= 4) return null;
+        p.closes_none = true;
+        const len = leaves.divClose(p.line[p.next_nonspace..]) orelse return null;
+        const stack = p.stack.items;
+        var found: ?usize = null;
+        var indent = p.indent;
+        var i = first;
+        while (i < stack.len) {
+            p.work += 1;
+            const open = stack[i];
+            switch (open.kind) {
+                .div => {
+                    if (indent < 4 and stack[open.run_end].shortest <= len) {
+                        var at = open.run_end;
+                        while (stack[at].fence_len > len) : (at -= 1) p.work += 1;
+                        found = at;
+                    }
+                    i = open.run_end + 1;
+                },
+                .list, .definition_list => i += 1,
+                .item, .footnote, .definition => {
+                    if (indent < open.content) break;
+                    indent -= open.content;
+                    i += 1;
+                },
+                .code_block => if (open.fenced or indent >= 4) return null else break,
+                .html_block => return null,
+                else => break,
+            }
+        }
+        return found;
+    }
+
     /// The block the line starts at the place reached, inside the block at
     /// `container`, opened; in CommonMark's order of precedence.
     fn starts(p: *Pass, container: usize) Error!Started {
@@ -518,11 +589,19 @@ const Pass = struct {
                 try p.addChild(.block_quote, at);
                 return .container;
             }
-            if (leaves.atx(rest)) |h| {
+            if (leaves.atx(rest)) |all| {
                 try p.closeUnmatched();
                 try p.addChild(.heading, at);
                 const b = p.record();
-                b.data = .{ .heading = .{ .level = h.level, .setext = false } };
+                var h = all;
+                var attributes: Span = .init(0, 0);
+                if (p.attributesAt(rest[h.start..h.end])) |before| {
+                    const from = p.line_start + at;
+                    attributes = .init(from + @as(u32, @intCast(h.start + before)), from + @as(u32, @intCast(h.end)));
+                    // The closing sequence may be before them.
+                    h = leaves.atx(rest[0 .. h.start + before]) orelse aegis.assert.never("a heading less what it ends with is one");
+                }
+                b.data = .{ .heading = .{ .level = h.level, .setext = false, .attributes = attributes } };
                 try p.lines.append(p.gpa, .{ .start = p.line_start + at + @as(u32, @intCast(h.start)), .end = p.line_start + at + @as(u32, @intCast(h.end)) });
                 b.line_count = 1;
                 p.toLineEnd();
@@ -541,6 +620,22 @@ const Pass = struct {
                 p.consumed = true;
                 return .leaf;
             }
+            if (p.extensions.fenced_divs) if (leaves.divOpen(rest)) |d| {
+                try p.closeUnmatched();
+                try p.addChild(.div, at);
+                const here = p.stack.items.len - 1;
+                const o = p.tip();
+                const outer = p.stack.items[here - 1];
+                const inside = outer.kind == .div;
+                o.fence_len = d.len;
+                o.run_start = if (inside) outer.run_start else here;
+                o.shortest = if (inside) @min(outer.shortest, d.len) else d.len;
+                p.stack.items[o.run_start].run_end = here;
+                const from = p.line_start + at;
+                p.record().data = .{ .div = .{ .info = .init(from + @as(u32, @intCast(d.info_start)), from + @as(u32, @intCast(d.info_end))) } };
+                p.toLineEnd();
+                return .container;
+            };
             if (rest[0] == '<') {
                 const interrupting = kind == .paragraph or (!p.all_closed and !p.blank and p.tip().kind == .paragraph);
                 if (leaves.htmlStart(rest, interrupting)) |html| {
@@ -558,7 +653,7 @@ const Pass = struct {
                 if (b.line_count != 0) {
                     b.span.start = .fromRaw(p.lines.items[b.first_line].start);
                     b.kind = .heading;
-                    b.data = .{ .heading = .{ .level = level, .setext = true } };
+                    b.data = .{ .heading = .{ .level = level, .setext = true, .attributes = p.underlined(b.*) } };
                     p.tip().kind = .heading;
                     p.toLineEnd();
                     return .leaf;
@@ -576,6 +671,7 @@ const Pass = struct {
             try p.footnote(at, rest[0..label_end]);
             return .container;
         };
+        if (!indented and p.extensions.definition_lists and leaves.isDefinition(rest)) if (try p.definition(container, at)) return .container;
         if (!indented or kind == .list) if (p.listMarker(kind)) |m| {
             try p.closeUnmatched();
             const t = p.tip();
@@ -601,6 +697,91 @@ const Pass = struct {
             return .leaf;
         }
         return .none;
+    }
+
+    /// Where the attributes a heading's text ends with start in it.
+    fn attributesAt(p: *Pass, text: []const u8) ?usize {
+        if (!p.extensions.heading_attributes) return null;
+        p.work += text.len;
+        return Attributes.find(text);
+    }
+
+    /// The attributes the setext heading `b` ends with, taken off its last
+    /// line: a line of them alone is its text.
+    fn underlined(p: *Pass, b: Block) Span {
+        const none: Span = .init(0, 0);
+        const last = &p.lines.items[b.first_line + b.line_count - 1];
+        var end = last.end;
+        while (end > last.start and chars.isSpaceOrTab(p.text[end - 1])) end -= 1;
+        const text = p.text[last.start..end];
+        const before = p.attributesAt(text) orelse return none;
+        if (leaves.isBlank(text[0..before])) return none;
+        const start = last.start + @as(u32, @intCast(before));
+        last.end = start;
+        return .init(start, end);
+    }
+
+    /// Opens a definition at byte `at` of the line, where it is one: in a
+    /// definition list, or after a paragraph, whose lines are then terms of a
+    /// new list, or of the one right before it. Also where what was open
+    /// changed and the line is to be read again.
+    fn definition(p: *Pass, container: usize, at: u32) Error!bool {
+        const kind = p.stack.items[container].kind;
+        if (kind == .paragraph) {
+            // Its definitions and an alert's marker leave it as it closes, all of it maybe.
+            try p.closeUnmatched();
+            try p.closeTip();
+            _ = try p.terms(at);
+            if (p.tip().kind != .definition_list) return true;
+        } else if (kind == .definition_list) {
+            try p.closeUnmatched();
+        } else if (container + 1 != p.stack.items.len or !try p.terms(at)) return false;
+        // The line right before it is its term's, or another definition's.
+        const list = p.tip();
+        const tight = if (list.last_child_end) |end| end + 1 >= p.line_number else true;
+        const width = ":".len;
+        const offset = p.indent;
+        p.advanceNextNonspace();
+        p.advance(width);
+        const content = offset + p.contentAfter(width);
+        try p.addChild(.definition, at);
+        p.tip().content = content;
+        p.record().data = .{ .definition = .{ .tight = tight } };
+        return true;
+    }
+
+    /// Makes the paragraph that is the tip's last child, closed, terms, and
+    /// opens their list. Whether it was one.
+    fn terms(p: *Pass, at: u32) Error!bool {
+        const parent = p.tip();
+        const block = parent.last_child orelse return false;
+        if (block + 1 != p.blocks.items.len or p.blocks.items[block].kind != .paragraph) return false;
+        const paragraph = p.blocks.items[block];
+        const offset = p.line_start + at;
+        if (p.stack.items.len + 1 > p.limits.depth.widen(usize)) return p.fail(.depth, offset, error.TooDeep);
+        const joined: ?u32 = if (parent.before_last) |b| if (p.blocks.items[b].kind == .definition_list) b else null else null;
+        const list = joined orelse block;
+        p.blocks.shrinkRetainingCapacity(block);
+        if (joined == null) try p.addRecord(offset, .{ .kind = .definition_list, .depth = paragraph.depth, .span = paragraph.span, .first_line = paragraph.first_line });
+        for (0..paragraph.line_count) |i| {
+            const first_line = paragraph.first_line + @as(u32, @intCast(i));
+            const l = p.lines.items[first_line];
+            try p.addRecord(offset, .{ .kind = .definition_term, .depth = paragraph.depth + 1, .span = .init(l.start - @intFromBool(l.spaces != 0), l.end), .first_line = first_line, .line_count = 1 });
+        }
+        const end = parent.last_child_end;
+        parent.last_child = list;
+        parent.before_last = null;
+        try p.stack.append(p.gpa, .{ .kind = .definition_list, .block = list, .end_line = end orelse p.line_number, .last_child_end = end, .has_children = true });
+        p.generation += 1;
+        return true;
+    }
+
+    /// Adds `b` to the block table; a refusal is at `offset`.
+    fn addRecord(p: *Pass, offset: u32, b: Block) Error!void {
+        const count = aegis.units.Count(Limits.Block, u32).fromRaw(@intCast(p.blocks.items.len));
+        if (count.compare(p.limits.blocks) != .lt) return p.fail(.blocks, offset, error.TooManyBlocks);
+        p.work += 1;
+        try p.blocks.append(p.gpa, b);
     }
 
     /// Opens a footnote's definition at the place reached, `[^label` its start:
@@ -687,6 +868,13 @@ const Pass = struct {
         const marker_offset = p.indent;
         p.advanceNextNonspace();
         p.advance(@intCast(m.width));
+        return .{ .ordered = m.ordered, .start = m.start, .char = m.char, .content = marker_offset + p.contentAfter(@intCast(m.width)) };
+    }
+
+    /// The columns from the start of a marker `width` wide, which the place
+    /// reached is after, to what follows it: past the spaces its content's
+    /// indentation takes.
+    fn contentAfter(p: *Pass, width: u32) u32 {
         const spaces = p.place;
         while (true) {
             p.advance(1);
@@ -694,16 +882,16 @@ const Pass = struct {
         }
         const blank_item = p.place.offset >= p.line.len;
         const spaces_after = p.place.column - spaces.column;
-        var padding: u32 = @intCast(m.width + spaces_after);
+        var padding = width + spaces_after;
         if (spaces_after >= 5 or spaces_after < 1 or blank_item) {
             // Content indented five columns or more is indented code
             // inside the item: the item's content starts one space after
             // the marker.
-            padding = @intCast(m.width + 1);
+            padding = width + 1;
             p.place = spaces;
             if (p.place.offset < p.line.len and chars.isSpaceOrTab(p.line[p.place.offset])) p.advance(1);
         }
-        return .{ .ordered = m.ordered, .start = m.start, .char = m.char, .content = marker_offset + padding };
+        return padding;
     }
 
     /// The record of the block at the tip.
@@ -719,19 +907,19 @@ const Pass = struct {
         const offset = p.line_start + at;
         const depth = parent_index;
         if (kind.container() and depth + 1 > p.limits.depth.widen(usize)) return p.fail(.depth, offset, error.TooDeep);
-        const count = aegis.units.Count(Limits.Block, u32).fromRaw(@intCast(p.blocks.items.len));
-        if (count.compare(p.limits.blocks) != .lt) return p.fail(.blocks, offset, error.TooManyBlocks);
         const parent = &p.stack.items[parent_index];
         // A blank line between two of a list's items, or between two
         // blocks an item holds, makes the list loose.
         if (parent.last_child_end) |end| if (end + 1 < p.line_number) switch (parent.kind) {
             .list => p.blocks.items[parent.block].data.list.tight = false,
             .item => p.blocks.items[p.stack.items[parent_index - 1].block].data.list.tight = false,
+            .definition => p.blocks.items[parent.block].data.definition.tight = false,
             else => {},
         };
         parent.has_children = true;
-        p.work += 1;
-        try p.blocks.append(p.gpa, .{
+        parent.before_last = parent.last_child;
+        parent.last_child = @intCast(p.blocks.items.len);
+        try p.addRecord(offset, .{
             .kind = kind.record(),
             .depth = @intCast(depth),
             .span = .init(offset, offset),
@@ -780,6 +968,7 @@ const Pass = struct {
         p.work += 1;
         p.generation += 1;
         var end = p.blocks.items[open.block].span.end;
+        if (open.kind == .div and open.run_start != p.stack.items.len) p.stack.items[open.run_start].run_end = p.stack.items.len - 1;
         switch (open.kind) {
             .document => aegis.assert.never("the document stays open"),
             .paragraph => try p.closeParagraph(open),
@@ -843,10 +1032,10 @@ const Pass = struct {
         const lines = p.lines.items[b.first_line..][0..b.line_count];
         var marks: Marks = .{};
         switch (b.kind) {
-            .paragraph, .heading => for (lines) |l| marks.add(l.of(p.text)),
+            .paragraph, .heading => for (lines) |l| marks.add(l.of(p.text), p.extensions),
             .table => for (lines) |l| {
                 var row: Marks = .{};
-                row.add(l.of(p.text));
+                row.add(l.of(p.text), p.extensions);
                 p.work += row.bytes;
                 marks.widen(row);
             },
@@ -903,6 +1092,9 @@ const Pass = struct {
             aegis.assert.invariant(open.block == p.blocks.items.len - 1, "a paragraph closes as the last block opened");
             p.lines.shrinkRetainingCapacity(b.first_line);
             p.blocks.shrinkRetainingCapacity(open.block);
+            const parent = p.tip();
+            parent.last_child = parent.before_last;
+            parent.before_last = null;
             return;
         }
         const first = p.lines.items[b.first_line];

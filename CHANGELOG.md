@@ -6,6 +6,27 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Events.Node`, `Events.Event.Kind`, `Document.Block.Kind` and `Document.Block.Data` have new members: `definition_list`,
+  `definition_term`, `definition` and `div`, in `Events.Node` also `superscript`, `subscript`, `highlight` and `insert`, and in
+  `Events.Event.Kind` `emoji`. None is given unless its extension is set. A heading's payload has `attributes`. Migration: an
+  exhaustive `switch` over one of them names the new ones. `Extensions` is 20 bits wide where it was 11.
+
+### Added
+
+- `Extensions.heading_attributes`: `# Title {#id .class key=value}` gives a heading its id and classes; `Attributes` reads
+  them.
+- `Extensions.smart_punctuation`: curly quotes, dashes and ellipses, as cmark writes them.
+- `Extensions.superscript`, `Extensions.subscript`, `Extensions.highlight` and `Extensions.insert`: `^a^`, `~a~`, `==a==` and
+  `++a++`.
+- `Extensions.emoji`: `:tada:`, by the names GitHub gives them, as an `Emoji`.
+- `Extensions.definition_lists`: terms with `: text` under them.
+- `Extensions.fenced_divs`: `::: name` to `:::`, a container with a name of its author's.
+- `Document.Options.resolver`: a `Resolver` says where a reference with no definition leads; `Events.target` gives it.
+- `html.Options.raw_html`: the safe page writes raw HTML as text. `html.Options.source_positions`: each block's tag says where
+  it is in the text. `html.Options.class_prefix` starts every class the text chooses.
+
 ## [0.3.0] - 2026-12-29
 
 ### Breaking

@@ -1,5 +1,5 @@
 //! What a parse reads: CommonMark alone, or with GFM's extensions, what
-//! GitHub reads past GFM's spec, and two opt-in syntaxes, each a flag.
+//! GitHub reads past GFM's spec, and the syntaxes neither has, each a flag.
 
 /// The constructs past CommonMark a parse reads.
 pub const Extensions = packed struct {
@@ -28,6 +28,32 @@ pub const Extensions = packed struct {
     /// GitHub: `$…$`, `$$…$$` and `` $`…`$ `` are math, TeX that is not read as
     /// Markdown.
     math: bool = false,
+    /// `# Title {#id .class key=value}`: what a heading ends with in braces is
+    /// its id, its classes and more, and no part of its text.
+    heading_attributes: bool = false,
+    /// Straight quotes as curly ones, `--` and `---` as dashes and `...` as an
+    /// ellipsis.
+    smart_punctuation: bool = false,
+    /// `^text^`.
+    superscript: bool = false,
+    /// `~text~`; strikethrough is then `~~text~~` alone.
+    subscript: bool = false,
+    /// `==text==`.
+    highlight: bool = false,
+    /// `++text++`.
+    insert: bool = false,
+    /// `:tada:`: an emoji by the name GitHub gives it.
+    emoji: bool = false,
+    /// A line of a paragraph as a term, and under it `: text` as its
+    /// definition.
+    definition_lists: bool = false,
+    /// `::: name` to a `:::`: a container with a name of the caller's.
+    fenced_divs: bool = false,
+
+    /// Whether an inline mark past GitHub's is read.
+    pub fn marked(e: Extensions) bool {
+        return e.smart_punctuation or e.superscript or e.subscript or e.highlight or e.insert or e.emoji;
+    }
 
     /// CommonMark, and nothing past it.
     pub const commonmark: Extensions = .{};

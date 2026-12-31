@@ -26,6 +26,8 @@ fn node(w: *std.Io.Writer, events: *const Events, text: []const u8, n: Events.No
         .item => try w.writeAll("item"),
         .code_block => |c| try w.print("code `{s}`", .{c.info.of(text)}),
         .html_block => try w.writeAll("html"),
+        .div => |d| try w.print("div `{s}`", .{d.info.of(text)}),
+        .definition => |d| try w.print("definition {s}", .{if (d.tight) "tight" else "loose"}),
         .emphasis => try w.writeAll("em"),
         .strong => try w.writeAll("strong"),
         .link, .image => |l| {
@@ -34,6 +36,10 @@ fn node(w: *std.Io.Writer, events: *const Events, text: []const u8, n: Events.No
             if (events.title(l)) |t| {
                 try w.writeAll(" title ");
                 try quoted(w, t.of(text));
+            }
+            if (events.target(l)) |t| {
+                try w.writeAll(" to ");
+                try quoted(w, t.destination);
             }
             if (events.label(l)) |t| {
                 try w.writeAll(" label ");
@@ -62,6 +68,7 @@ pub fn write(w: *std.Io.Writer, events: *Events, text: []const u8) (std.Io.Write
             .text => try quoted(w, e.span.of(text)),
             .escape => try w.print("\\{c}", .{e.span.of(text)[1]}),
             .reference => |r| if (r.second != 0) try w.print("&U+{X:0>4} U+{X:0>4}", .{ r.first, r.second }) else try w.print("&U+{X:0>4}", .{r.first}),
+            .emoji => |emoji| try w.print("emoji {s}", .{emoji.name()}),
             .code => |piece| {
                 try w.writeAll("code ");
                 try quoted(w, piece.of(text));

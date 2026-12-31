@@ -7,13 +7,16 @@ const std = @import("std");
 const Span = @import("Span.zig");
 const Block = @import("block/Block.zig");
 
+pub const Emoji = @import("scan/Emoji.zig").Emoji;
+
 /// A table cell's alignment, from its delimiter row.
 pub const Alignment = enum(u8) { none, left, center, right };
 
 /// A link or an image: how it was written, its destination as written
 /// (`writeDestination` unescapes it and decodes its references), and the
 /// index of its title and label in the leaf's side table (`Events.title`,
-/// `Events.label`).
+/// `Events.label`). A reference the caller's `Resolver` resolved has no
+/// destination in the text: an empty one here, and its own in `Events.target`.
 pub const Link = struct {
     kind: Kind,
     destination: Span,
@@ -36,6 +39,15 @@ pub const Link = struct {
         extended,
         /// `[[target]]`
         wiki,
+
+        /// Whether it is written with a label, which a definition or the
+        /// caller's `Resolver` gives a destination.
+        pub fn labelled(kind: Kind) bool {
+            return switch (kind) {
+                .reference, .collapsed, .shortcut => true,
+                .inline_, .autolink, .email, .extended, .wiki => false,
+            };
+        }
     };
 
     /// No side-table entry.
@@ -50,7 +62,9 @@ pub const Node = union(enum) {
     /// GitHub's alert, a block quote that says how it is meant. Its marker,
     /// `[!NOTE]`, is no event: `marker` is where it is.
     alert: struct { kind: Block.Alert, marker: Span },
-    heading: struct { level: Block.Level, setext: bool },
+    /// `attributes` is what it ends with in braces, `Attributes.of` reads it;
+    /// empty where it has none.
+    heading: struct { level: Block.Level, setext: bool, attributes: Span = .init(0, 0) },
     /// A footnote, after the text and the footnotes before it: its number, from
     /// 1, and its definition, an index of `Document.footnotes`.
     footnote: struct { number: u32, definition: u32 },
@@ -66,9 +80,23 @@ pub const Node = union(enum) {
     table_head,
     table_row,
     table_cell: Alignment,
+    /// A list of terms, each followed by its definitions.
+    definition_list,
+    /// A term: a line of text.
+    definition_term,
+    /// `tight`: no blank line is before it or between its blocks.
+    definition: struct { tight: bool },
+    /// A fenced div. `info` is what follows its colons, as written: its name,
+    /// or attributes in braces (`Attributes.of`), and whatever else its
+    /// author says of it.
+    div: struct { info: Span },
     emphasis,
     strong,
     strikethrough,
+    superscript,
+    subscript,
+    highlight,
+    insert,
     link: Link,
     image: Link,
 };
@@ -122,8 +150,12 @@ pub const Event = struct {
         /// `\*`: the span covers both bytes; the character is the second. In a
         /// table's cell every `\|` that is text is one, an autolink's too.
         escape,
-        /// `&amp;`, `&#x41;`: its code points.
+        /// `&amp;`, `&#x41;`: its code points. With
+        /// `Extensions.smart_punctuation` a quote, a dash of two hyphens or
+        /// three, or an ellipsis is one too.
         reference: Reference,
+        /// `:tada:`.
+        emoji: Emoji,
         /// A code span's content after the spec's stripping, one piece per
         /// line it is on: the span is the whole code span, backticks
         /// included, the same for each piece, which a writer joins with a

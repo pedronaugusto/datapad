@@ -15,8 +15,11 @@ pub const Kind = enum(u8) {
     /// `\` and the ASCII punctuation character it escapes; a table cell's
     /// `|`, whose backslash the joined text leaves out.
     escape,
-    /// An entity or numeric reference: `a` and `b` are its code points.
+    /// An entity or numeric reference, or punctuation written as another: `a`
+    /// and `b` are its code points.
     reference,
+    /// An emoji's name between colons: `a` is the emoji.
+    emoji,
     /// A code span, backticks included: `a` and `b` bound its content
     /// after stripping.
     code,
@@ -32,8 +35,8 @@ pub const Kind = enum(u8) {
     /// A line ending after two spaces or a backslash, with them and the
     /// spaces after it.
     hard_break,
-    /// A run of `*`, `_` or `~` (`a` is the character), the characters no
-    /// match took: text.
+    /// A run of `*`, `_` or another delimiter (`a` is the character), the
+    /// characters no match took: text.
     delimiter,
     /// A `[` or `![` no link took: text.
     bracket,
@@ -43,14 +46,17 @@ pub const Kind = enum(u8) {
     emphasis_close,
     strong_open,
     strong_close,
-    /// GFM's strikethrough's delimiters, as emphasis's.
-    strike_open,
-    strike_close,
+    /// The delimiters of a `Mark`, which `b` is, as emphasis's.
+    mark_open,
+    mark_close,
     /// A link's or an image's opening and closing syntax: `a` is its
     /// record.
     link_open,
     link_close,
 };
+
+/// What a pair of delimiters past CommonMark's makes.
+pub const Mark = enum(u8) { strikethrough, superscript, subscript, highlight, insert };
 
 pub const Item = struct {
     start: u32,

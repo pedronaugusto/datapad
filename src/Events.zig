@@ -23,10 +23,13 @@ const Ids = @import("Ids.zig");
 const Footnotes = @import("Footnotes.zig");
 const leaves = @import("block.zig").leaves;
 const resolve = @import("resolve.zig");
+const Attributes = @import("Attributes.zig");
+const Resolver = @import("Resolver.zig");
 
 pub const Event = event.Event;
 pub const Node = event.Node;
 pub const Link = event.Link;
+pub const Emoji = event.Emoji;
 
 document: *const Document,
 /// Set when `init` allocated the memory, which `deinit` frees.
@@ -92,13 +95,16 @@ fn counts(document: *const Document) Open.Counts {
     for (document.blocks()) |b| {
         depth = @max(depth, b.depth);
         if (b.kind == .table) columns = @max(columns, b.data.table);
-        if (b.kind == .heading and document.extensions.heading_ids) {
+        if (b.kind == .heading) if (givenId(document, b)) |id| {
+            ids += 1;
+            id_bytes +|= Ids.givenRoom(id.len);
+        } else if (document.extensions.heading_ids) {
             var written: usize = 0;
             for (document.lines(b)) |l| written += l.end - l.start;
             if (written == 0) continue;
             ids += 1;
             id_bytes +|= Ids.room(written);
-        }
+        };
     }
     const definitions = document.footnotes().len;
     return .{
@@ -109,16 +115,30 @@ fn counts(document: *const Document) Open.Counts {
     };
 }
 
+/// The id the heading `b` gives itself in its attributes: the last there.
+fn givenId(document: *const Document, b: Block) ?[]const u8 {
+    var attributes: Attributes = .of(switch (b.data) {
+        .heading => |h| h.attributes.of(document.text()),
+        else => aegis.assert.never("a heading's record holds its level"),
+    });
+    var id: ?[]const u8 = null;
+    while (attributes.next()) |a| switch (a) {
+        .id => |given| id = given,
+        .class, .pair => {},
+    };
+    return id;
+}
+
 /// The bytes `initBuffer` needs for `document`: the container stack, the
-/// widest table's alignments, the headings' ids where they have them (twice
-/// their text and under 64 bytes for each), 12 bytes for each footnote and a
+/// widest table's alignments, the headings' ids where they have them (three times
+/// their text at most and under 64 bytes for each), 12 bytes for each footnote and a
 /// leaf's inline pass. That is some KiB, a byte for each of the longest paragraph's, heading's or table row's, and
 /// what the marks of the one with the most of each can make (`*`, `[`, a
 /// backtick and the like, counted by the block pass): near the text's length
 /// for prose, and past the few KiB never over 128 bytes for each byte of the
 /// text. `maxInt(usize)` when they pass the address space.
 pub fn memory(document: *const Document) usize {
-    const plan = Leaf.Memory.plan(Leaf.counts(document.tables.marks));
+    const plan = Leaf.Memory.plan(Leaf.counts(document.tables.marks, document.resolver != null));
     const leaf = plan.size() catch return std.math.maxInt(usize);
     const open = Open.plan(counts(document)).size() catch return std.math.maxInt(usize);
     // Room to align each part where the buffer does not.
@@ -150,7 +170,7 @@ pub fn initBuffer(document: *const Document, buffer: []u8) Events {
         .buffer = buffer,
         .stack = open.stack,
         .alignments = open.alignments,
-        .inlines = Leaf.Memory.plan(Leaf.counts(document.tables.marks)).fit(rest) catch aegis.assert.never("memory(document) holds the leaves"),
+        .inlines = Leaf.Memory.plan(Leaf.counts(document.tables.marks, document.resolver != null)).fit(rest) catch aegis.assert.never("memory(document) holds the leaves"),
         .expansion = .{ .limit = document.limits.expansion.raw() },
         .ids = .{ .parts = open.ids },
         .footnotes = .init(open.footnotes),
@@ -206,8 +226,15 @@ pub fn title(e: *const Events, link: Link) ?Span {
 /// character references resolved, U+0000 and ill-formed UTF-8 as U+FFFD.
 /// Nothing is escaped for HTML. A link with no title writes nothing.
 pub fn writeTitle(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
+    if (e.target(link)) |t| return resolve.plain(w, t.title);
     const written = e.title(link) orelse return;
     try resolve.title(w, e.document, written, resolve.plain);
+}
+
+/// Where the caller's `Resolver` leads `link`, while `next` is in the leaf that
+/// holds the link. Null for one the text gives a destination.
+pub fn target(e: *const Events, link: Link) ?Resolver.Target {
+    return e.leaf.target(link);
 }
 
 /// A reference link's label as written, while `next` is in the leaf that
@@ -222,8 +249,11 @@ pub fn label(e: *const Events, link: Link) ?Span {
 /// ill-formed UTF-8 as U+FFFD, `mailto:` before an e-mail address and
 /// `http://` before a bare `www.` one. Nothing is
 /// escaped for HTML or for a URL: `html.writeDestination` is that, for a
-/// page. For a terminal's link, a program's lookup, a log.
+/// page. For a terminal's link, a program's lookup, a log. The caller's, where
+/// its `Resolver` gave it, is read while `next` is in the leaf that holds the
+/// link.
 pub fn writeDestination(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.Writer.Error!void {
+    if (link.kind.labelled()) if (e.target(link)) |t| return resolve.plain(w, t.destination);
     try resolve.destination(w, e.document, link, resolve.plain);
 }
 
@@ -231,7 +261,9 @@ pub fn writeDestination(e: *const Events, w: *std.Io.Writer, link: Link) std.Io.
 /// `Extensions.heading_ids` asks for them: its text as GitHub makes an id of
 /// it, no two headings' the same. Null for a heading whose text leaves
 /// nothing, and outside one. It stays as it is until `deinit`, for a table of
-/// contents.
+/// contents. Where `Extensions.heading_attributes` read one the heading gives
+/// itself, it is that, as written, with a number after it where another
+/// heading has it.
 ///
 /// It is made of the text alone, so it is one a stranger chose:
 /// `html.Options.id_prefix` keeps it apart from the ids of the page around it.
@@ -314,7 +346,7 @@ fn nodeOf(e: *const Events, b: Block) Node {
         },
         .paragraph => .paragraph,
         .heading => switch (b.data) {
-            .heading => |h| .{ .heading = .{ .level = h.level, .setext = h.setext } },
+            .heading => |h| .{ .heading = .{ .level = h.level, .setext = h.setext, .attributes = h.attributes } },
             else => aegis.assert.never("a heading's record holds its level"),
         },
         .code_block => switch (b.data) {
@@ -325,6 +357,16 @@ fn nodeOf(e: *const Events, b: Block) Node {
         .thematic_break => aegis.assert.never("a thematic break is one event"),
         .table => .table,
         .front_matter => .front_matter,
+        .definition_list => .definition_list,
+        .definition_term => .definition_term,
+        .definition => switch (b.data) {
+            .definition => |d| .{ .definition = .{ .tight = d.tight } },
+            else => aegis.assert.never("a definition's record says whether it is tight"),
+        },
+        .div => switch (b.data) {
+            .div => |d| .{ .div = .{ .info = d.info } },
+            else => aegis.assert.never("a div's record holds its info"),
+        },
     };
 }
 
@@ -475,7 +517,7 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
             e.block += 1;
             const b = blocks[at];
             switch (b.kind) {
-                .block_quote, .alert, .list, .item => {
+                .block_quote, .alert, .list, .item, .definition_list, .definition, .div => {
                     e.stack[e.depth] = at;
                     e.depth += 1;
                 },
@@ -485,14 +527,19 @@ fn step(e: *Events) error{ExpansionTooLarge}!?Event {
                     continue;
                 },
                 .thematic_break => return .{ .span = b.span, .kind = .rule },
-                .paragraph, .heading => {
+                .paragraph, .heading, .definition_term => {
                     e.current = at;
                     const lines = e.document.lines(b);
                     // A paragraph that is a list item's first block, where GFM reads a task marker.
                     const item_start = b.kind == .paragraph and at > 0 and blocks[at - 1].kind == .item and b.depth == blocks[at - 1].depth + 1;
                     e.leaf = Leaf.read(e.inlines, e.document, lines, &e.expansion, if (item_start) .item_start else .other, &e.inline_work);
                     e.state = .inlines;
-                    if (b.kind == .heading and e.document.extensions.heading_ids) e.heading = e.makeId();
+                    if (b.kind == .heading) if (givenId(e.document, b)) |id| {
+                        e.ids.given(id, &e.inline_work);
+                        e.heading = e.ids.end(&e.inline_work);
+                    } else if (e.document.extensions.heading_ids) {
+                        e.heading = e.makeId();
+                    };
                 },
                 .table => {
                     e.current = at;

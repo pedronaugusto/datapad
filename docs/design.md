@@ -14,22 +14,23 @@ extended autolinks and tagfilter, each a flag (`.gfm` sets all); two opt-in
 syntaxes, wikilinks (`[[target]]`, `[[target|label]]`) and front matter (a
 leading `---` or `+++` block given as the first block, its lines as text;
 datapad reads neither the YAML nor the TOML); what GitHub reads past GFM's spec, each a flag
-(`.github` sets them with GFM's): heading ids, alerts, footnotes and math;
+(`.github` sets them with GFM's): heading ids, alerts, footnotes and math; what other parsers
+read and neither spec has, each a flag no set holds: heading attributes, smart punctuation,
+superscript, subscript, highlight, insert, emoji by name, definition lists and fenced divs;
 the HTML writer, CommonMark's reference HTML byte for byte, safe by default (raw
 HTML omitted, `javascript:`, `vbscript:`, `file:` and non-image `data:` destinations blanked), `unsafe` to
 write both as they are.
 
 Out, by decision:
 
-- Definition lists, superscript, heading attributes, smart
-  punctuation: in neither spec. The block and inline layers take a
-  construct, behind a flag, without reshaping.
 - A tree: events are the API. A consumer that wants a tree builds one from
   events with a stack, as every renderer does anyway, and one that wants other
   output changes the events on their way to the writer.
-- Other writers (round trip, man, LaTeX, a terminal), syntax highlighting of code
+- Other writers (man, LaTeX, a terminal), syntax highlighting of code
   blocks (datapad gives the info string).
 - Reading files: datapad parses bytes it is given.
+
+Not here yet: a writer that gives CommonMark back.
 
 ## Layers
 
@@ -38,12 +39,12 @@ stay in their layer or go down.
 
 | Layer | Files and what they hold |
 |---|---|
-| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Extensions.zig` (`Extensions`). |
-| Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated), `scan/Marks.zig` (a leaf's bytes that inline constructs start or end at, counted). |
-| Blocks | `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
+| Vocabulary | `Span.zig` (`u32` offsets), `Limits.zig` (the limits, and where a refusal met one), `Extensions.zig` (`Extensions`), `Resolver.zig` (what the caller says of a reference with no definition). |
+| Scan | `scan/chars.zig` (CommonMark's ASCII and Unicode classes, the Unicode ones through xenoglyph's General_Category), `scan/line.zig` (columns with tab stops of 4), `scan/entities.zig` (the 2125 HTML5 references, generated), `scan/Marks.zig` (a leaf's bytes that inline constructs start or end at, counted), `scan/Emoji.zig` (an emoji by its name, from `scan/emojis.zig`, generated). |
+| Blocks | `Attributes.zig` (a heading's and a div's braces), `block/front_matter.zig`, `block/Block.zig` (the block table's record), `block/leaves.zig` (what a line starts), `block/references.zig` (definitions and the link scanners both passes share), `block/containers.zig` (the pass). |
 | Document | `Document.zig`: the text it borrows and the block pass's tables. |
 | Event vocabulary | `event.zig`: `Event`, `Node`, `Link`, checked at 32 bytes at compile time. |
-| Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/math.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`. |
+| Inline parts | `inline/items.zig` (the leaf's item list), `inline/code.zig`, `inline/math.zig`, `inline/html.zig`, `inline/autolink.zig`, `inline/reference.zig`, `inline/extended.zig`, `inline/smart.zig` (a run of hyphens as dashes). |
 | Inline rules | `inline/delimiters.zig` (emphasis), `inline/links.zig` (brackets, tails, labels, wikilinks). |
 | Inlines | `inline/Leaf.zig`: one leaf's inline pass and its events. |
 | Ids | `Ids.zig`: the headings' ids given so far, each made of its text and no other's. |
@@ -54,7 +55,8 @@ stay in their layer or go down.
 | Public | `datapad.zig`. |
 
 `tools/generate.zig` writes `scan/entities.zig` from WHATWG's entities.json; the
-tests write it again and compare it byte for byte.
+tests write it again and compare it byte for byte. `tools/emoji.zig` writes
+`scan/emojis.zig` from gemoji's emoji.json the same way.
 
 ## Two passes
 
@@ -175,6 +177,38 @@ picks the headings to collide in it, and a library with no source of chance cann
 The text's author chooses the ids, and an id is a name in the page: a script reads `window.name`, a style and a link
 find it. So every one starts with `html.Options.id_prefix`, `user-content-` as GitHub has it, and a link the text makes
 to `#name` is written with it, so that it leads where its author meant with no script's help.
+
+A heading that gives itself an id (`{#id}`) has that one as it is written, and is among the ids given: another heading
+of it takes a number. One that starts as a footnote's does (`fn:`, `fnref:`) is no attribute, so a footnote's stays its own.
+
+## Past both specs
+
+No spec has these, so each is read as the parsers that have it do, narrowly where they differ: what is not clearly one
+is text.
+
+- Attributes are the last thing on a heading's line, after a space, and every word in the braces is one: `{x}` is text.
+  They leave the line in the block pass, so no inline is read in them and the heading's node has their span.
+- `^`, `=`, `+` and `~` are matched by the delimiter algorithm, a run of its own length only (`^a^`, `==a==`, `++a++`,
+  `~a~`), so what is linear for emphasis is for them. With `subscript` one tilde is no longer GFM's strikethrough.
+- Smart punctuation is cmark's, held to cmark's own cases. A quote, a dash and an ellipsis are `reference` events: the
+  span is what is written, and the payload what it reads as, which is all a reader needs to know of one.
+- An emoji is one of the names GitHub gives, in the event as a number of two bytes. Its text and names are kept packed.
+- A definition list is made of the paragraph before the first `: `, each of its lines a term, as PHP Markdown Extra has
+  it. The paragraph's record is replaced by the list's and the terms', while it is still the table's last, so nothing
+  moves. A paragraph goes on lazily, so a new term needs a blank line before it. A definition is loose by itself.
+- A fenced div is a container that takes nothing from a line, so a line under a thousand of them would cost a thousand
+  steps for a byte. Divs open right inside one another are a run, passed in one step, and the shortest fence in it says
+  whether a closing one closes any.
+
+A class is a name in the page as an id is, so the text's start with `html.Options.class_prefix`; an attribute's name is
+not the text's to choose (`onclick`), so only `unsafe` writes pairs.
+
+## A reference with no definition
+
+`Document.Options.resolver` is asked in the inline pass, after the definitions and the footnotes, once for each place.
+What it gives is the caller's bytes, which no span holds, so the link's destination is empty and `Events.target` has the
+caller's; the writers and `Events.writeDestination` read it first. The page judges it as it does any destination, and its
+bytes count against `Limits.expansion`. Without a resolver a leaf's memory has no room for it.
 
 ## Positions
 

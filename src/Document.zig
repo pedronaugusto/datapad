@@ -8,6 +8,7 @@ const aegis = @import("aegis");
 const Span = @import("Span.zig");
 const Limits = @import("Limits.zig");
 const Extensions = @import("Extensions.zig").Extensions;
+const Resolver = @import("Resolver.zig");
 const pass = @import("block.zig");
 const containers = pass.containers;
 const references = pass.references;
@@ -23,6 +24,8 @@ tables: containers.Tables,
 extensions: Extensions,
 /// The limits it was parsed under: `Events` checks `expansion`.
 limits: Limits,
+/// What `Events` asks where a reference has no definition.
+resolver: ?Resolver = null,
 
 pub const Options = struct {
     extensions: Extensions = .gfm,
@@ -30,6 +33,9 @@ pub const Options = struct {
     /// Filled where `parse` refuses on a limit, before it returns: the
     /// document keeps no pointer to it. `Events.refusal` gives a stream's.
     diagnostics: ?*Limits.Diagnostics = null,
+    /// Asked where a reference has no definition, as the events are read:
+    /// null, it is text.
+    resolver: ?Resolver = null,
 };
 
 /// Every refusal is a limit, named: Markdown has no invalid document.
@@ -43,6 +49,7 @@ pub fn parse(gpa: std.mem.Allocator, markdown: []const u8, options: Options) Par
         .tables = try containers.run(gpa, markdown, options.extensions, options.limits, options.diagnostics),
         .extensions = options.extensions,
         .limits = options.limits,
+        .resolver = options.resolver,
     };
 }
 

@@ -119,7 +119,7 @@ tables, task list items, strikethrough, extended autolinks and the tagfilter, ea
   `<span class="math math-inline">` or `math-display`, for a script of the page's to set; it is a stranger's TeX there, so
   set it with that library's own safe mode.
 
-Two more are off unless asked for:
+The rest are off unless asked for:
 
 - `wikilinks`: `[[target]]` and `[[target|label]]` (and `![[...]]` for an image) are links of kind `wiki` whose
   destination is the target as written. A target alone is the link's text, not read as Markdown; a label is read
@@ -130,6 +130,18 @@ Two more are off unless asked for:
   closed by a `+++` line (TOML), has that block as its first, a `front_matter` node whose events are its body's
   lines. `Document.frontMatter` gives its format, its span and its body's. datapad reads neither language. An
   opening line never closed is Markdown.
+- `heading_attributes`: `# Title {#id .class key=value}` gives the heading its id and classes. `Attributes` reads them from
+  the node's `attributes`. The page writes the pairs only with `unsafe`.
+- `smart_punctuation`: straight quotes as curly ones, `--` and `---` as dashes, `...` as an ellipsis, as cmark's: each a
+  `reference` event.
+- `superscript` `^a^`, `subscript` `~a~` (strikethrough is then `~~a~~` alone), `highlight` `==a==` and `insert` `++a++`.
+- `emoji`: `:tada:`, by the names GitHub gives them, an `emoji` event.
+- `definition_lists`: each line of a paragraph is a term where `: text` comes under it, or after a blank line.
+- `fenced_divs`: `::: name` to a line of at least as many colons is a `div` with its `info`, a `<div class="name">` in the
+  page. `::: {.a .b}` gives classes alone.
+
+`Document.Options.resolver` is asked where a reference has no definition: it gives a destination and a title, or leaves
+it text. `Events.target` has what it gave.
 
 ## Limits
 
@@ -158,17 +170,18 @@ with another destination or title, an id, or attributes; `Page.text` writes text
 `html.render` and `html.write` give CommonMark's reference HTML byte for byte. All are safe by default: raw HTML is written as `<!-- raw HTML
 omitted -->`, and a destination that runs script (`javascript:`, `vbscript:`, `file:`, and `data:` other than a PNG,
 GIF, JPEG or WebP image), judged by the URL that would be written, is emptied; `html.Options.unsafe` writes both as
-they are. Ill-formed UTF-8 and U+0000 are written as U+FFFD, in a URL percent-encoded. `html.Options.soft_break` writes
+they are, and `html.Options.raw_html` writes the HTML as text instead. `html.Options.source_positions` writes where each
+block is in the text, `data-sourcepos="1:1-3:12"`. Ill-formed UTF-8 and U+0000 are written as U+FFFD, in a URL percent-encoded. `html.Options.soft_break` writes
 a soft break as a line ending, a space or `<br />`. Front matter is left out.
 
 An id is chosen by whoever wrote the text, so each starts with `html.Options.id_prefix`, `user-content-` unless set: it
 names nothing in the page around the text. A link to `#setup` is written `#user-content-setup`, and leads to its
-heading. Two texts on one page take a prefix each; a text you trust can take none.
+heading. `html.Options.class_prefix` starts the classes a text chooses the same way. Two texts on one page take a prefix
+each; a text you trust can take none.
 
 ## Scope
 
-Out: definition lists, heading attributes, and smart punctuation (in neither
-spec), a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
+Out: a tree (events are the API; a tree is a walk with a stack), writers other than HTML,
 and reading files.
 
 ## Testing
@@ -203,6 +216,9 @@ The tests read the CommonMark Spec 0.31.2 (testdata/commonmark), Copyright © 20
 Flavored Markdown Spec 0.29 (testdata/gfm), as cmark-gfm 0.29.0.gfm.13 publishes it, each unmodified and under the
 Creative Commons Attribution-ShareAlike 4.0 International License: see [LICENSES/CC-BY-SA-4.0.txt](LICENSES/CC-BY-SA-4.0.txt).
 
-The pathological tests (src/pathological_test.zig) and benchmark shapes (bench/main.zig) are written from cmark's and
+src/scan/emojis.zig is generated from gemoji's names (testdata/gemoji), Copyright (c) 2019 GitHub, Inc., under the MIT
+License: see [LICENSES/gemoji-MIT.txt](LICENSES/gemoji-MIT.txt).
+
+The smart punctuation cases (testdata/commonmark/smart_punct.txt) are cmark's; the pathological tests (src/pathological_test.zig) and benchmark shapes (bench/main.zig) are written from cmark's and
 cmark-gfm's test/pathological_tests.py, Copyright © 2014 John MacFarlane, under the BSD 2-Clause License: see
 [LICENSES/cmark-BSD-2-Clause.txt](LICENSES/cmark-BSD-2-Clause.txt).

@@ -4,14 +4,17 @@
 //! its length and only one of brackets or stars takes what they can make.
 //!
 //! Each count is of the bytes as written, and no less than what the inline
-//! pass meets, whichever extensions are on.
+//! pass meets. The marks of GFM and of GitHub's syntaxes are counted whether
+//! they are read or not; those of the others where they are.
 const Marks = @This();
 const std = @import("std");
+const Extensions = @import("../Extensions.zig").Extensions;
 
 /// The lines' bytes, a line feed counted after each.
 bytes: u32 = 0,
 lines: u32 = 0,
-/// `*`, `_` and `~`.
+/// `*`, `_` and `~`, and each other mark that is matched with one like it:
+/// `^`, `=`, `+` and the quotes.
 delimiters: u32 = 0,
 /// `` ` ``.
 backticks: u32 = 0,
@@ -32,9 +35,12 @@ urls: u32 = 0,
 /// `@` between two other bytes of its line: each bare address has one of its
 /// own.
 addresses: u32 = 0,
+/// `--` and `...`, and the colons of an emoji's name: what is written as
+/// another text.
+replaced: u32 = 0,
 
 /// Counts one more line of the leaf.
-pub fn add(m: *Marks, line: []const u8) void {
+pub fn add(m: *Marks, line: []const u8, extensions: Extensions) void {
     m.bytes += @intCast(line.len + 1);
     m.lines += 1;
     for (line, 0..) |c, i| switch (c) {
@@ -52,6 +58,16 @@ pub fn add(m: *Marks, line: []const u8) void {
         '@' => m.addresses += @intFromBool(i != 0 and i + 1 < line.len and line[i - 1] != '@'),
         else => {},
     };
+    if (!extensions.marked()) return;
+    for (line, 0..) |c, i| switch (c) {
+        '^' => m.delimiters += @intFromBool(extensions.superscript),
+        '=' => m.delimiters += @intFromBool(extensions.highlight),
+        '+' => m.delimiters += @intFromBool(extensions.insert),
+        '\'', '"' => m.delimiters += @intFromBool(extensions.smart_punctuation),
+        '-', '.' => m.replaced += @intFromBool(extensions.smart_punctuation and i != 0 and line[i - 1] == c),
+        ':' => m.replaced += @intFromBool(extensions.emoji),
+        else => {},
+    };
 }
 
 /// Each count the greater of the two: what memory for either leaf holds.
@@ -63,8 +79,8 @@ const testing = std.testing;
 
 test "a line's marks are counted, a URL and an address where one can be" {
     var m: Marks = .{};
-    m.add("*a* _b_ ~c~ `d` [e](f) <g> \\h &i; j|k $l$");
-    m.add("www.a.b ww. http://c x:/y d@e @f g@");
+    m.add("*a* _b_ ~c~ `d` [e](f) <g> \\h &i; j|k $l$", .commonmark);
+    m.add("www.a.b ww. http://c x:/y d@e @f g@", .commonmark);
     try testing.expectEqual(Marks{
         .bytes = 42 + 36,
         .lines = 2,
@@ -83,4 +99,15 @@ test "a line's marks are counted, a URL and an address where one can be" {
     m.widen(.{ .lines = 1, .urls = 5 });
     try testing.expectEqual(2, m.lines);
     try testing.expectEqual(5, m.urls);
+}
+
+test "a mark of a syntax asked for is counted" {
+    const line = "'a' \"b\" c--d--- ... e.f ^g^ ==h== ++i++ :j:";
+    var none: Marks = .{};
+    none.add(line, .github);
+    try testing.expectEqual(0, none.delimiters + none.replaced);
+    var m: Marks = .{};
+    m.add(line, .{ .smart_punctuation = true, .superscript = true, .highlight = true, .insert = true, .emoji = true });
+    try testing.expectEqual(4 + 2 + 4 + 4, m.delimiters);
+    try testing.expectEqual(1 + 2 + 2 + 2, m.replaced);
 }

@@ -13,6 +13,8 @@ pub fn write(w: *std.Io.Writer, document: *const Document) std.Io.Writer.Error!v
                 .block_quote => "quote",
                 .item => "item",
                 .paragraph => "para",
+                .definition_list => "definitions",
+                .definition_term => "term",
                 .thematic_break => "rule",
                 else => @tagName(b.kind),
             }),
@@ -27,6 +29,8 @@ pub fn write(w: *std.Io.Writer, document: *const Document) std.Io.Writer.Error!v
             .alert => |a| try w.print("alert {t}", .{a.kind}),
             .footnote => |n| try w.print("footnote `{s}`", .{document.footnotes()[n].label.of(text)}),
             .front_matter => |f| try w.print("front matter {t}", .{f}),
+            .definition => |d| try w.print("definition {s}", .{if (d.tight) "tight" else "loose"}),
+            .div => |d| try w.print("div `{s}`", .{d.info.of(text)}),
         }
         try w.writeByte('\n');
         for (document.lines(b)) |l| {

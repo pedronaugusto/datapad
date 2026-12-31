@@ -4,3 +4,7 @@ https://raw.githubusercontent.com/commonmark/commonmark-spec/0.31.2/spec.txt (SH
 2014-16 John MacFarlane, licensed under the Creative Commons Attribution-ShareAlike 4.0
 International License; the licence is LICENSES/CC-BY-SA-4.0.txt. It is not modified: the tests
 read its examples from it as it is.
+
+smart_punct.txt is cmark 0.31.1's test/smart_punct.txt, byte for byte from
+https://github.com/commonmark/cmark, Copyright (c) 2014, John MacFarlane, under the BSD
+2-Clause License; the licence is LICENSES/cmark-BSD-2-Clause.txt.

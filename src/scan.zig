@@ -5,10 +5,12 @@ pub const chars = @import("scan/chars.zig");
 pub const line = @import("scan/line.zig");
 pub const entities = @import("scan/entities.zig");
 pub const Marks = @import("scan/Marks.zig");
+pub const Emoji = @import("scan/Emoji.zig");
 
 test {
     _ = chars;
     _ = line;
     _ = entities;
     _ = Marks;
+    _ = Emoji;
 }

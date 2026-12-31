@@ -10,6 +10,9 @@ pub const Events = @import("Events.zig");
 pub const Event = Events.Event;
 pub const Node = Events.Node;
 pub const Link = Events.Link;
+pub const Emoji = Events.Emoji;
+pub const Resolver = @import("Resolver.zig");
+pub const Attributes = @import("Attributes.zig");
 pub const html = @import("html.zig");
 
 test {
@@ -19,5 +22,7 @@ test {
     _ = @import("scan.zig");
     _ = Document;
     _ = Events;
+    _ = Resolver;
+    _ = Attributes;
     _ = html;
 }

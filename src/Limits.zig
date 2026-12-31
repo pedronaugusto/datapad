@@ -21,8 +21,8 @@ pub const Diagnostics = struct {
 
 /// The longest text accepted.
 input: Span.Offset = .literal("16MiB"),
-/// How deep containers (block quotes, alerts, lists, list items, footnotes) may
-/// nest.
+/// How deep containers (block quotes, alerts, lists, list items, footnotes,
+/// definition lists, definitions, fenced divs) may nest.
 depth: aegis.int.Ranged(u16, 1, 1024) = .literal(128),
 /// Blocks one document may hold.
 blocks: aegis.units.Count(Block, u32) = .fromRaw(1 << 20),

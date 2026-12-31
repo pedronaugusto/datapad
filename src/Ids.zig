@@ -65,6 +65,24 @@ pub fn room(written: usize) usize {
     return 2 *| written +| most_number;
 }
 
+/// The bytes the id a heading gives itself, of `written`, may take: a U+FFFD
+/// for each.
+pub fn givenRoom(written: usize) usize {
+    return 3 *| written +| most_number;
+}
+
+/// Makes the id being made `id`, which its heading gives itself: as it is
+/// written, U+0000 and ill-formed UTF-8 as U+FFFD.
+pub fn given(ids: *Ids, id: []const u8, work: *u64) void {
+    work.* += id.len;
+    var at: usize = 0;
+    while (at < id.len) {
+        const read = chars.character(id[at..]);
+        ids.put(if (read.replaced) "\u{FFFD}" else id[at..][0..read.len]);
+        at += read.len;
+    }
+}
+
 /// Adds `text`, a part of a heading's text, to the id being made.
 pub fn take(ids: *Ids, text: []const u8, work: *u64) void {
     work.* += text.len;
@@ -220,6 +238,19 @@ test "an id given before takes the first number that makes a new one" {
         const got = ids.end(&work);
         try testing.expectEqualStrings(c[1], got orelse "");
     }
+}
+
+test "an id a heading gives itself is as it is written, but for a number after one given before" {
+    var memory: Room = undefined;
+    var ids: Ids = .{ .parts = .{ .bytes = &memory.bytes, .entries = &memory.entries, .branches = &memory.branches } };
+    var work: u64 = 0;
+    for ([_][2][]const u8{ .{ "Set.Up", "Set.Up" }, .{ "Set.Up", "Set.Up-1" }, .{ "a\x00\xff", "a\u{FFFD}\u{FFFD}" } }) |c| {
+        ids.given(c[0], &work);
+        try testing.expectEqualStrings(c[1], ids.end(&work).?);
+    }
+    // One made of a text is none of those.
+    ids.take("Set.Up-1", &work);
+    try testing.expectEqualStrings("setup-1", ids.end(&work).?);
 }
 
 test "the ids given are found, and no other is" {

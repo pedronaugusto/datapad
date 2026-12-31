@@ -24,6 +24,14 @@ pub const Kind = enum(u8) {
     table,
     /// Front matter, the text's first block: its lines are its body's.
     front_matter,
+    /// Terms, each with the definitions after it.
+    definition_list,
+    /// A term: a leaf of one line.
+    definition_term,
+    /// A definition, `: ` and what it holds.
+    definition,
+    /// A fenced div, `:::` to `:::`.
+    div,
 };
 
 /// GitHub's kinds of alert.
@@ -35,7 +43,7 @@ pub const HtmlKind = aegis.int.Ranged(u8, 1, 7);
 
 kind: Kind,
 /// How many containers (block quotes, alerts, lists, list items,
-/// footnotes) hold it.
+/// footnotes, definition lists, definitions, divs) hold it.
 depth: u16,
 /// From its first marker to its last byte: a block quote's first `>`, a
 /// list's or an item's first marker, a fence, a heading's `#`, a
@@ -48,7 +56,9 @@ data: Data = .none,
 
 pub const Data = union(enum) {
     none,
-    heading: struct { level: Level, setext: bool },
+    /// `attributes` is the braces its text ends with, no part of its line:
+    /// empty where it has none.
+    heading: struct { level: Level, setext: bool, attributes: Span = .init(0, 0) },
     /// `start` is an ordered list's first number; `marker` its delimiter
     /// (`.` or `)`) or a bullet list's bullet (`-`, `+`, `*`).
     list: struct { ordered: bool, start: u32, tight: bool, marker: u8 },
@@ -65,6 +75,10 @@ pub const Data = union(enum) {
     table: u32,
     /// Front matter's language.
     front_matter: front_matter.Format,
+    /// Whether no blank line is before a definition or between its blocks.
+    definition: struct { tight: bool },
+    /// What follows a div's colons, trimmed.
+    div: struct { info: Span },
 };
 
 /// A content line: where its content lies, and how many columns of a tab a

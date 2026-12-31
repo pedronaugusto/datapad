@@ -34,6 +34,10 @@ const examples = [_][]const u8{
     "> [!NOTE]\n> text\n> - item\n\n> [!tip]\n\n>  [!CAUTION] \n>\n> # h\n",
     "$a$ $5 $$\nb *c*\n$$ $`d`$ [$e](f)$ \\$ ![$g$](h)\n\n# $i$\n\n| $a \\| b$ |\n|---|\n",
     "a[^1] ![b[^1]](c) # [^x]\n\n[^1]: d[^x]\n\n    - e[^1]\n[^x]:\n[^1]: again\n> [^y]: f[^y]\n\n# fn:1\n",
+    "'a' \"b\" c--d --- ... ^e^ ~f~ ==g== ++h++ :tada: :+1: '*\"i'*\"\n",
+    "# a {#b .c d=e}\n\nf {#b}\n===\n\n# g ## {.h}\n[x](#b)\n",
+    "a\nb\n: c\n: d\n\n    e\n\nf\n\n:   - g\n\n> h\n> : i\n: j\n",
+    ":::: a\nb\n::: {.c}\n- ::: d\n  e\n  :::\n```\n:::\n```\n:::\n> ::: f\n::::\n",
     "# a\n# a\n# a-1\n# `a` ![b](c)\n[x](#a)\n",
 };
 
@@ -50,6 +54,15 @@ fn extensionsFrom(s: *shakedown.Source) Extensions {
         .alerts = gen.boolean(s),
         .footnotes = gen.boolean(s),
         .math = gen.boolean(s),
+        .heading_attributes = gen.boolean(s),
+        .smart_punctuation = gen.boolean(s),
+        .superscript = gen.boolean(s),
+        .subscript = gen.boolean(s),
+        .highlight = gen.boolean(s),
+        .insert = gen.boolean(s),
+        .emoji = gen.boolean(s),
+        .definition_lists = gen.boolean(s),
+        .fenced_divs = gen.boolean(s),
     };
 }
 
@@ -151,7 +164,7 @@ fn write(document: *const Document) !void {
         defer events.deinit();
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        html.write(&out.writer, &events, .{ .unsafe = unsafe }) catch |err| switch (err) {
+        html.write(&out.writer, &events, .{ .unsafe = unsafe, .raw_html = .escaped, .source_positions = true }) catch |err| switch (err) {
             error.ExpansionTooLarge => {},
             else => |e| return e,
         };

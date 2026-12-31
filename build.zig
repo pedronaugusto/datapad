@@ -39,6 +39,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     // The CommonMark spec, read by the spec runner as it is (testdata/commonmark).
     test_module.addAnonymousImport("commonmark_spec", .{ .root_source_file = p.path("testdata/commonmark/spec.txt") });
     test_module.addAnonymousImport("gfm_spec", .{ .root_source_file = p.path("testdata/gfm/spec.txt") });
+    test_module.addAnonymousImport("smart_punct", .{ .root_source_file = p.path("testdata/commonmark/smart_punct.txt") });
     const tests = b.addTest(.{ .name = "datapad-tests", .filters = filters, .root_module = test_module });
     const check = b.step("check", "Compile the tests, the example and the benchmarks without running them");
     const test_step = b.step("test", "Run the tests and the example");
@@ -76,6 +77,23 @@ pub fn dev(b: *std.Build, tools: type) void {
     compare.has_side_effects = true;
     test_step.dependOn(&compare.step);
     check.dependOn(&generator.step);
+    // The emoji's names, from gemoji's emoji.json, the same way.
+    const emoji = b.addExecutable(.{
+        .name = "emoji",
+        .root_module = b.createModule(.{ .root_source_file = p.path("tools/emoji.zig"), .target = tools.preflight.toolTarget(b), .optimize = .safe }),
+    });
+    const names = [_][]const u8{ "testdata/gemoji/emoji.json", "src/scan/emojis.zig", "--check" };
+    const write_emoji = b.addRunArtifact(emoji);
+    write_emoji.setCwd(p.path("."));
+    write_emoji.addArgs(names[0..2]);
+    write_emoji.has_side_effects = true;
+    b.step("emoji", "Write src/scan/emojis.zig from testdata/gemoji/emoji.json").dependOn(&write_emoji.step);
+    const compare_emoji = b.addRunArtifact(emoji);
+    compare_emoji.setCwd(p.path("."));
+    compare_emoji.addArgs(&names);
+    compare_emoji.has_side_effects = true;
+    test_step.dependOn(&compare_emoji.step);
+    check.dependOn(&emoji.step);
     b.getInstallStep().dependOn(&tests.step);
     // A project that depends on datapad by path, with aegis and xenoglyph to fetch: the build a
     // consumer gets.

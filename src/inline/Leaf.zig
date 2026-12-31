@@ -12,6 +12,7 @@ const aegis = @import("aegis");
 const Span = @import("../Span.zig");
 const Block = @import("../block/Block.zig");
 const Document = @import("../Document.zig");
+const Resolver = @import("../Resolver.zig");
 const event = @import("../event.zig");
 const chars = @import("../scan/chars.zig");
 const Marks = @import("../scan/Marks.zig");
@@ -25,6 +26,8 @@ const html = @import("html.zig");
 const autolink = @import("autolink.zig");
 const reference = @import("reference.zig");
 const extended = @import("extended.zig");
+const smart = @import("smart.zig");
+const emojis = @import("../scan/Emoji.zig");
 
 const none = items.none;
 
@@ -61,6 +64,9 @@ pub const Memory = aegis.parts.Block(struct {
     brackets: []links.Bracket,
     records: []Record,
     parts: []Part,
+    /// Where the caller's resolver leads the link of each part, where there is
+    /// a resolver.
+    targets: []?Resolver.Target,
     runs: []code.Run,
     run_next: []u32,
     run_heads: []u32,
@@ -77,11 +83,12 @@ pub const Memory = aegis.parts.Block(struct {
 ///   address.
 /// - A link for each pair of brackets, pair of angle brackets, bare URL and
 ///   bare address, and a title or a label for a pair of brackets alone.
-pub fn counts(marks: Marks) Memory.Counts {
+/// - With a resolver, a place for where it leads each pair of brackets.
+pub fn counts(marks: Marks, resolved: bool) Memory.Counts {
     const bytes: usize = marks.bytes;
     const pieces = @as(usize, marks.lines) +| marks.pipes;
     const met = pieces +| marks.delimiters +| marks.backticks +| marks.dollars +| marks.opening +| marks.closing +|
-        marks.less +| marks.greater +| marks.escapes +| 2 *| @as(usize, marks.urls);
+        marks.less +| marks.greater +| marks.escapes +| marks.replaced +| 2 *| @as(usize, marks.urls);
     const listed = @min(2 *| met, bytes +| 2 *| @as(usize, marks.urls));
     const pairs: usize = @min(marks.opening, marks.closing);
     const angles: usize = @min(marks.less, marks.greater);
@@ -95,6 +102,7 @@ pub fn counts(marks: Marks) Memory.Counts {
         .brackets = marks.opening,
         .records = pairs +| angles +| marks.urls +| marks.addresses,
         .parts = pairs,
+        .targets = if (resolved) pairs else 0,
         .runs = marks.backticks,
         .run_next = marks.backticks,
         .run_heads = @as(usize, marks.backticks) +| 1,
@@ -114,6 +122,7 @@ line_source: []const u32,
 list: items.List,
 records: []Record,
 parts: []Part,
+targets: []?Resolver.Target = &.{},
 part_count: u32 = 0,
 /// The next item to give out.
 cursor: u32,
@@ -198,6 +207,7 @@ pub fn read(memory: Memory, document: *const Document, lines: []const Block.Line
         .list = .{ .items = m.items },
         .records = m.records[0..0],
         .parts = m.parts,
+        .targets = m.targets,
         .cursor = none,
     };
     var p: Parser = .{
@@ -263,6 +273,12 @@ pub fn part(leaf: *const Leaf, link: event.Link) ?Part {
     return leaf.parts[link.parts];
 }
 
+/// Where the caller's resolver leads `link`, checked to be this leaf's.
+pub fn target(leaf: *const Leaf, link: event.Link) ?Resolver.Target {
+    if (leaf.part(link) == null or leaf.targets.len == 0) return null;
+    return leaf.targets[link.parts];
+}
+
 /// The next event of the leaf's content, or null at its end. A leaf knows no
 /// other, so a footnote's reference has its definition and no number yet: its
 /// `use` is 1 where it counts, and 0 in an image's text.
@@ -302,6 +318,10 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                 leaf.cursor = it.next;
                 return .{ .span = leaf.spanOf(it.start, it.end), .kind = .{ .reference = .{ .first = @intCast(it.a), .second = @intCast(it.b) } } };
             },
+            .emoji => {
+                leaf.cursor = it.next;
+                return .{ .span = leaf.spanOf(it.start, it.end), .kind = .{ .emoji = @fromBackingInt(@intCast(it.a)) } };
+            },
             .footnote => {
                 leaf.cursor = it.next;
                 return .{ .span = leaf.spanOf(it.start, it.end), .kind = .{ .footnote_reference = .{
@@ -330,20 +350,20 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
                     else => .{ .math = .{ .content = piece, .display = it.kind == .math_display } },
                 } };
             },
-            .emphasis_open, .strong_open, .strike_open => {
+            .emphasis_open, .strong_open, .mark_open => {
                 leaf.cursor = it.next;
                 const node: event.Node = switch (it.kind) {
                     .strong_open => .strong,
-                    .strike_open => .strikethrough,
+                    .mark_open => marked(it),
                     else => .emphasis,
                 };
                 return .{ .span = leaf.spanOf(it.start, list.items[it.a].end), .kind = .{ .enter = node } };
             },
-            .emphasis_close, .strong_close, .strike_close => {
+            .emphasis_close, .strong_close, .mark_close => {
                 leaf.cursor = it.next;
                 const node: event.Node = switch (it.kind) {
                     .strong_close => .strong,
-                    .strike_close => .strikethrough,
+                    .mark_close => marked(it),
                     else => .emphasis,
                 };
                 return .{ .span = leaf.spanOf(list.items[it.a].start, it.end), .kind = .{ .exit = node } };
@@ -365,6 +385,17 @@ pub fn next(leaf: *Leaf) error{ExpansionTooLarge}!?event.Event {
     return null;
 }
 
+/// The node a mark's opening or closing item is of.
+fn marked(it: items.Item) event.Node {
+    return switch (@as(items.Mark, @fromBackingInt(@intCast(it.b)))) {
+        .strikethrough => .strikethrough,
+        .superscript => .superscript,
+        .subscript => .subscript,
+        .highlight => .highlight,
+        .insert => .insert,
+    };
+}
+
 /// The record of the link whose enter `next` refused: where the limit was
 /// passed.
 pub fn refused(leaf: *const Leaf) Span {
@@ -372,13 +403,19 @@ pub fn refused(leaf: *const Leaf) Span {
 }
 
 /// The bytes that start an inline construct; every other byte is text.
-const special = blk: {
+const special = specials("");
+
+/// Those, and the ones of the syntaxes past GitHub's.
+const special_marked = specials("^=+'\"-.:");
+
+fn specials(more: []const u8) [256]bool {
     var t: [256]bool = @splat(false);
     // `w`, `h` and `f` start GFM's extended www and URL autolinks, and a
     // cell's `|` is an escape.
     for ("\n\\`$*_~[!]<&whf|") |c| t[c] = true;
-    break :blk t;
-};
+    for (more) |c| t[c] = true;
+    return t;
+}
 
 const Parser = struct {
     leaf: *Leaf,
@@ -437,10 +474,12 @@ const Parser = struct {
         const s = p.s;
         while (p.pos < s.len and chars.isSpaceOrTab(s[p.pos])) p.pos += 1;
         p.text_start = p.pos;
+        const extensions = p.document.extensions;
+        const starts = if (extensions.marked()) &special_marked else &special;
         while (p.pos < s.len) {
             p.work.* += 1;
             const c = s[p.pos];
-            if (!special[c]) {
+            if (!starts[c]) {
                 p.pos += 1;
                 continue;
             }
@@ -452,7 +491,30 @@ const Parser = struct {
                     p.pos += 1;
                 },
                 '*', '_' => p.delimiterRun(c),
-                '~' => if (p.document.extensions.strikethrough) p.delimiterRun(c) else {
+                '~' => if (extensions.strikethrough or extensions.subscript) p.delimiterRun(c) else {
+                    p.pos += 1;
+                },
+                '^' => if (extensions.superscript) p.delimiterRun(c) else {
+                    p.pos += 1;
+                },
+                '=' => if (extensions.highlight) p.delimiterRun(c) else {
+                    p.pos += 1;
+                },
+                '+' => if (extensions.insert) p.delimiterRun(c) else {
+                    p.pos += 1;
+                },
+                '\'', '"' => if (extensions.smart_punctuation) p.quote(c) else {
+                    p.pos += 1;
+                },
+                '-' => if (extensions.smart_punctuation) p.hyphens() else {
+                    p.pos += 1;
+                },
+                '.' => if (extensions.smart_punctuation and std.mem.startsWith(u8, s[p.pos..], "...")) {
+                    _ = p.add(p.pos, p.pos + 3, .reference, 0x2026, 0);
+                } else {
+                    p.pos += 1;
+                },
+                ':' => if (!extensions.emoji or !p.named()) {
                     p.pos += 1;
                 },
                 '[' => if (!p.wiki(false)) p.openBracket(1, false),
@@ -616,11 +678,14 @@ const Parser = struct {
         const start = p.pos;
         var end = start;
         while (end < s.len and s[end] == c) : (p.work.* += 1) end += 1;
-        // GFM's strikethrough takes one tilde or two; more are text.
-        if (c == '~' and end - start > 2) {
-            p.pos = end;
-            return;
-        }
+        const mark: ?items.Mark = switch (c) {
+            '*', '_' => null,
+            // A run of another length is text.
+            else => p.markOf(c, end - start) orelse {
+                p.pos = end;
+                return;
+            },
+        };
         const f = delimiters.classify(s, start, end, c);
         const at = p.add(start, end, .delimiter, c, 0);
         if (f.can_open or f.can_close) p.delimiters.push(.{
@@ -631,7 +696,72 @@ const Parser = struct {
             .can_open = f.can_open,
             .can_close = f.can_close,
             .length = @intCast(end - start),
+            .marks = mark != null,
+            .mark = mark orelse .strikethrough,
         });
+    }
+
+    /// What a run of `length` of `c` marks, where it marks anything: GFM's
+    /// strikethrough takes one tilde or two, and leaves the one to subscript.
+    fn markOf(p: *const Parser, c: u8, length: usize) ?items.Mark {
+        const e = p.document.extensions;
+        return switch (length) {
+            1 => switch (c) {
+                '~' => if (e.subscript) .subscript else .strikethrough,
+                '^' => .superscript,
+                else => null,
+            },
+            2 => switch (c) {
+                '~' => if (e.strikethrough) .strikethrough else null,
+                '=' => .highlight,
+                '+' => .insert,
+                else => null,
+            },
+            else => null,
+        };
+    }
+
+    /// A straight quote: an apostrophe, or the one of a pair its match makes
+    /// it. A double one that has no match opens.
+    fn quote(p: *Parser, c: u8) void {
+        const start = p.pos;
+        const f = delimiters.classify(p.s, start, start + 1, c);
+        const at = p.add(start, start + 1, .reference, if (c == '"') 0x201C else 0x2019, 0);
+        if (f.can_open or f.can_close) p.delimiters.push(.{
+            .item = at,
+            .prev = undefined,
+            .next = undefined,
+            .char = c,
+            .can_open = f.can_open,
+            .can_close = f.can_close,
+            .length = 1,
+        });
+    }
+
+    /// A run of hyphens: two or more are dashes.
+    fn hyphens(p: *Parser) void {
+        const start = p.pos;
+        var end = start;
+        while (end < p.s.len and p.s[end] == '-') : (p.work.* += 1) end += 1;
+        var dashes: smart.Dashes = .of(end - start);
+        p.pos = end;
+        var at = start;
+        while (dashes.next()) |dash| {
+            _ = p.add(at, at + dash.hyphens, .reference, dash.character, 0);
+            at += dash.hyphens;
+        }
+    }
+
+    /// The emoji whose name between colons starts at `pos`, if one does.
+    fn named(p: *Parser) bool {
+        const start = p.pos + 1;
+        const most = @min(p.s.len, start + emojis.longest + 1);
+        var end = start;
+        while (end < most and emojis.inName(p.s[end])) : (p.work.* += 1) end += 1;
+        if (end >= most or p.s[end] != ':') return false;
+        const e = event.Emoji.named(p.s[start..end]) orelse return false;
+        _ = p.add(p.pos, end + 1, .emoji, @backingInt(e), 0);
+        return true;
     }
 
     fn openBracket(p: *Parser, len: usize, image: bool) void {
@@ -663,14 +793,14 @@ const Parser = struct {
                 bar.kind = .text;
                 bar.start = bar.end;
             }
-            const target = p.leaf.spanOf(w.start, w.end);
-            return p.link(opener, at, at + 2, .wiki, target, null, null, 0);
+            const written = p.leaf.spanOf(w.start, w.end);
+            return p.link(opener, at, at + 2, .wiki, .{ .destination = written, .title = null, .label = null }, null, 0);
         }
         const after = at + 1;
         if (after < s.len and s[after] == '(') {
             if (links.inlineTail(s, after, p.work)) |t| {
                 const title: ?Span = if (t.title) |r| p.leaf.spanOf(r.start, r.end) else null;
-                p.link(opener, at, t.end, .inline_, p.leaf.spanOf(t.destination.start, t.destination.end), title, null, 0);
+                p.link(opener, at, t.end, .inline_, .{ .destination = p.leaf.spanOf(t.destination.start, t.destination.end), .title = title, .label = null }, null, 0);
                 return;
             }
         }
@@ -693,10 +823,18 @@ const Parser = struct {
             label = .{ .start = p.leaf.list.items[opener.item].end, .end = at };
         }
         const l = label.?;
-        const key = links.normalize(p.scratch, s[l.start..l.end]) orelse return p.footnote(opener);
-        const definition = p.document.find(key) orelse return p.footnote(opener);
-        const reproduced = @as(u64, definition.destination.len().raw()) + if (definition.title) |t| t.len().raw() else 0;
-        p.link(opener, at, end, kind, definition.destination, definition.title, p.leaf.spanOf(l.start, l.end), reproduced);
+        const written = p.leaf.spanOf(l.start, l.end);
+        const key = links.normalize(p.scratch, s[l.start..l.end]) orelse return if (!p.footnote(opener)) p.noLink();
+        if (p.document.find(key)) |definition| {
+            const reproduced = @as(u64, definition.destination.len().raw()) + if (definition.title) |t| t.len().raw() else 0;
+            return p.link(opener, at, end, kind, .{ .destination = definition.destination, .title = definition.title, .label = written }, null, reproduced);
+        }
+        if (p.footnote(opener)) return;
+        const resolver = p.document.resolver orelse return p.noLink();
+        // A footnote's label was read in the same memory: read this one again.
+        const asked = links.normalize(p.scratch, s[l.start..l.end]) orelse aegis.assert.never("the label was normalized before");
+        const led = resolver.resolve(resolver.context, .{ .label = s[l.start..l.end], .key = asked, .image = opener.image }) orelse return p.noLink();
+        p.link(opener, at, end, kind, .{ .destination = .init(written.start.raw(), written.start.raw()), .title = null, .label = written }, led, @as(u64, led.destination.len) + led.title.len);
     }
 
     /// A `[[` (or `![[`, `image`) at `pos`: a wikilink where the extension
@@ -730,19 +868,19 @@ const Parser = struct {
     }
 
     /// The bracket `opener` and the `]` at `pos` make no link: a footnote's
-    /// reference where they are a `[^label]` that a footnote has, else text.
-    /// What was read in the label is its letters. No link holds one, as none
+    /// reference where they are a `[^label]` that a footnote has, and whether
+    /// they are. What was read in the label is its letters. No link holds one, as none
     /// holds a link, and an exclamation mark before it is text.
-    fn footnote(p: *Parser, opener: links.Bracket) void {
+    fn footnote(p: *Parser, opener: links.Bracket) bool {
         const list = &p.leaf.list;
         const start = list.items[opener.item].end;
         const close = p.pos;
-        if (!p.document.extensions.footnotes or opener.bracket_after or p.s[start] != '^') return p.noLink();
+        if (!p.document.extensions.footnotes or opener.bracket_after or p.s[start] != '^') return false;
         const label = p.s[start + 1 .. close];
         p.work.* += @min(label.len, references.most_label);
-        if (!references.isFootnoteLabel(label)) return p.noLink();
-        const key = links.normalize(p.scratch, label) orelse return p.noLink();
-        const definition = p.document.findFootnote(key) orelse return p.noLink();
+        if (!references.isFootnoteLabel(label)) return false;
+        const key = links.normalize(p.scratch, label) orelse return false;
+        const definition = p.document.findFootnote(key) orelse return false;
         list.cut(opener.item);
         p.delimiters.cut(opener.delimiters, p.work);
         list.items[opener.item].kind = .text;
@@ -751,6 +889,7 @@ const Parser = struct {
         _ = p.add(start - 1, close + 1, .footnote, definition, 0);
         p.brackets.pop();
         p.brackets.deactivate();
+        return true;
     }
 
     fn noLink(p: *Parser) void {
@@ -760,16 +899,17 @@ const Parser = struct {
 
     /// The bracket `opener` and the `]` at `close` make a link ending at
     /// `end`.
-    fn link(p: *Parser, opener: links.Bracket, close: usize, end: usize, kind: event.Link.Kind, destination: Span, title: ?Span, label: ?Span, reproduced: u64) void {
+    fn link(p: *Parser, opener: links.Bracket, close: usize, end: usize, kind: event.Link.Kind, of: Part, led: ?Resolver.Target, reproduced: u64) void {
         const leaf = p.leaf;
         var parts: u32 = event.Link.none;
-        if (title != null or label != null) {
+        if (of.title != null or of.label != null) {
             parts = leaf.part_count;
-            leaf.parts[parts] = .{ .destination = destination, .title = title, .label = label };
+            leaf.parts[parts] = of;
+            if (leaf.targets.len != 0) leaf.targets[parts] = led;
             leaf.part_count += 1;
         }
         const r = p.record(.{
-            .link = .{ .kind = kind, .destination = destination, .parts = parts },
+            .link = .{ .kind = kind, .destination = of.destination, .parts = parts },
             .image = opener.image,
             .span = leaf.spanOf(leaf.list.items[opener.item].start, end),
         }, reproduced);

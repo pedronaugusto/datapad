@@ -9,6 +9,10 @@
 //! where a closer found no opener, a later closer of the same key cannot
 //! find one below that point either, so each opener is passed over at most
 //! once per key and the matching is linear.
+//!
+//! The marks past CommonMark's (`~`, `^`, `=`, `+`) are matched as emphasis
+//! is, each run whole, and so are straight quotes, one at a time, as cmark
+//! matches them: a pair is no node, only the shape of each.
 const std = @import("std");
 const aegis = @import("aegis");
 const chars = @import("../scan/chars.zig");
@@ -26,6 +30,9 @@ pub const Delimiter = struct {
     can_close: bool,
     /// The run's length as read, which the rule of 3 counts.
     length: u32,
+    /// Whether a pair of it makes `mark`, and not emphasis.
+    marks: bool = false,
+    mark: items.Mark = .strikethrough,
 };
 
 /// The stack: the delimiters still open to matching, linked both ways so
@@ -76,29 +83,48 @@ pub fn classify(s: []const u8, start: usize, end: usize, char: u8) Flanking {
     const punct_after = isPunctuation(after);
     const left = !space_after and (!punct_after or space_before or punct_before);
     const right = !space_before and (!punct_before or space_after or punct_after);
-    // `*` and GFM's `~` by flanking alone; `_` not inside a word.
-    if (char != '_') return .{ .can_open = left, .can_close = right };
-    return .{
-        .can_open = left and (!right or punct_before),
-        .can_close = right and (!left or punct_after),
+    return switch (char) {
+        // Not inside a word.
+        '_' => .{
+            .can_open = left and (!right or punct_before),
+            .can_close = right and (!left or punct_after),
+        },
+        // After a letter a quote is an apostrophe, or closes.
+        '\'', '"' => .{
+            .can_open = left and (!right or before == '(' or before == '[') and before != ')' and before != ']',
+            .can_close = right,
+        },
+        // Every other by flanking alone.
+        else => .{ .can_open = left, .can_close = right },
     };
 }
 
 /// One of the `openers_bottom` keys for a closer: six for each of `*`
-/// and `_` (whether it can open, its length mod 3), four for `~` (whether
-/// it can open, its length, one or two).
+/// and `_` (whether it can open, its length mod 3), two for `~` (its length),
+/// and one for each other, which any opener of its character opens.
 fn key(d: Delimiter) usize {
-    if (d.char == '~') return 12 + @as(usize, @intFromBool(d.can_open)) * 2 + (d.length - 1);
+    switch (d.char) {
+        '~' => return 12 + (d.length - 1),
+        '^' => return 14,
+        '=' => return 15,
+        '+' => return 16,
+        '\'' => return 17,
+        '"' => return 18,
+        else => {},
+    }
     return @as(usize, @intFromBool(d.char == '_')) * 6 + @as(usize, @intFromBool(d.can_open)) * 3 + d.length % 3;
 }
 
+const keys = 19;
+
 /// Whether `o` can open what the closer `c` closes: the same character;
-/// for `~`, the same length (GFM's strikethrough); for `*` and `_`, not
+/// for `~`, the same length (GFM's strikethrough), which every other mark's
+/// runs have; for `*` and `_`, not
 /// both lengths' sum a multiple of 3 when either can both open and close,
 /// unless both are (§6.2's rule of 3).
 fn opens(o: Delimiter, c: Delimiter) bool {
     if (!o.can_open or o.char != c.char) return false;
-    if (c.char == '~') return o.length == c.length;
+    if (c.char != '*' and c.char != '_') return o.length == c.length;
     const both = o.can_close or c.can_open;
     return !(both and (o.length + c.length) % 3 == 0 and !(o.length % 3 == 0 and c.length % 3 == 0));
 }
@@ -117,7 +143,7 @@ fn above(at: u32, floor: u32) bool {
 /// takes every delimiter above `bottom` off the stack: what no match took
 /// stays in its run's item as text.
 pub fn process(stack: *Stack, list: *items.List, bottom: u32, work: *u64) void {
-    var openers_bottom: [16]u32 = @splat(bottom);
+    var openers_bottom: [keys]u32 = @splat(bottom);
     // The first delimiter above the bottom.
     if (stack.top == none or stack.top == bottom) return;
     var closer = stack.top;
@@ -141,7 +167,15 @@ pub fn process(stack: *Stack, list: *items.List, bottom: u32, work: *u64) void {
             }
             opener = o.prev;
         }
-        if (found) {
+        const quoted = c.char == '\'' or c.char == '"';
+        // One that closes nothing is an apostrophe, or closes what is not written.
+        if (quoted) list.items[c.item].a = if (c.char == '"') 0x201D else 0x2019;
+        if (found and quoted) {
+            list.items[stack.entries[opener].item].a = if (c.char == '"') 0x201C else 0x2018;
+            stack.remove(opener);
+            stack.remove(closer);
+            closer = c.next;
+        } else if (found) {
             closer = match(stack, list, opener, closer);
         } else {
             openers_bottom[k] = c.prev;
@@ -163,11 +197,11 @@ fn match(stack: *Stack, list: *items.List, opener: u32, closer: u32) u32 {
     const close_item = stack.entries[closer].item;
     const o = list.items[open_item];
     const c = list.items[close_item];
-    // A strikethrough takes its runs whole; emphasis two characters when
-    // both runs have them, else one.
-    const strike = stack.entries[closer].char == '~';
-    const use: u32 = if (strike) c.end - c.start else if (o.end - o.start >= 2 and c.end - c.start >= 2) 2 else 1;
-    const kinds: [2]items.Kind = if (strike) .{ .strike_open, .strike_close } else if (use == 2) .{ .strong_open, .strong_close } else .{ .emphasis_open, .emphasis_close };
+    // A mark takes its runs whole; emphasis two characters when both runs
+    // have them, else one.
+    const marks = stack.entries[closer].marks;
+    const use: u32 = if (marks) c.end - c.start else if (o.end - o.start >= 2 and c.end - c.start >= 2) 2 else 1;
+    const kinds: [2]items.Kind = if (marks) .{ .mark_open, .mark_close } else if (use == 2) .{ .strong_open, .strong_close } else .{ .emphasis_open, .emphasis_close };
     list.items[open_item].end -= use;
     const opened_at = list.items[open_item].end;
     const opening = list.insertAfter(open_item, .{ .start = opened_at, .end = opened_at + use, .kind = kinds[0] });
@@ -176,6 +210,9 @@ fn match(stack: *Stack, list: *items.List, opener: u32, closer: u32) u32 {
     const closing = list.insertBefore(close_item, .{ .start = closed_at, .end = closed_at + use, .kind = kinds[1] });
     list.items[opening].a = closing;
     list.items[closing].a = opening;
+    if (marks) for ([_]u32{ opening, closing }) |at| {
+        list.items[at].b = @backingInt(stack.entries[closer].mark);
+    };
     // The delimiters between the two can no longer match anything.
     var between = stack.entries[closer].prev;
     while (between != opener) {
