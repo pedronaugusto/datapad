@@ -167,8 +167,10 @@ pub const Page = struct {
     fn isNote(page: *const Page, d: Document.Reference) bool {
         if (!page.events.document.extensions.footnotes) return false;
         var steps: u64 = 0;
-        return blocks.references.footnoteLabel(page.restOf(.fromRaw(d.label.start.raw() - 1)), &steps) != null;
+        const bracket = d.label.start.sub(.fromRaw(1)) catch aegis.assert.never("a label is after its bracket");
+        return blocks.references.footnoteLabel(page.restOf(bracket), &steps) != null;
     }
+
     /// A link definition that can stand before any text, or null.
     fn spare(page: *const Page) ?Document.Reference {
         return for (page.events.document.definitions()) |d| {
@@ -362,7 +364,7 @@ pub const Page = struct {
         const to = span.end.raw();
         for (lines[low..], 0..) |l, i| {
             if (i != 0) {
-                if (l.start > to) break;
+                if (Span.Offset.fromRaw(l.start).compare(span.end) == .gt) break;
                 try page.w.writeByte('\n');
                 page.line = .continued;
                 try page.lead(source[l.start..l.end]);
@@ -374,8 +376,7 @@ pub const Page = struct {
     /// Writes a destination as the text has it, and a title.
     fn target(page: *Page, destination: Span, title: ?Span) Writer.Error!void {
         const source = page.events.document.text();
-        const start = destination.start.raw();
-        const bracketed = destination.len().raw() == 0 or (start != 0 and source[start - 1] == '<');
+        const bracketed = isEmpty(destination) or std.mem.endsWith(u8, textBefore(source, destination), "<");
         if (bracketed) try page.w.writeByte('<');
         const written = destination.of(source);
         try page.w.writeAll(written);
@@ -383,7 +384,8 @@ pub const Page = struct {
         if ((written.len - std.mem.trimEnd(u8, written, "\\").len) % 2 == 1) try page.w.writeByte('\\');
         if (bracketed) try page.w.writeByte('>');
         const t = title orelse return;
-        const quote = source[t.start.raw() - 1];
+        const opened = textBefore(source, t);
+        const quote = opened[opened.len - 1];
         try page.w.writeAll(&.{ ' ', quote });
         try page.copy(t);
         try page.w.writeByte(if (quote == '(') ')' else quote);
@@ -721,11 +723,12 @@ pub const Page = struct {
                 try page.w.writeAll("](");
                 const title = page.events.title(l);
                 const s = span.of(source);
-                const bare = title == null and l.destination.len().raw() == 0;
-                const from = l.destination.start.raw();
+                const bare = title == null and isEmpty(l.destination);
+                const opened = textBefore(source, l.destination);
+                const outside = std.mem.cutSuffix(u8, opened, "<") orelse opened;
                 // Spaces beside the brackets can be all that keeps a line from being a link
                 // definition; and after a bracket a dollar could end math that is before the link.
-                const spaced = !bare and (isBlank(source[from - 1]) or (source[from - 1] == '<' and isBlank(source[from - 2])));
+                const spaced = !bare and isBlank(outside[outside.len - 1]);
                 if (spaced or std.mem.startsWith(u8, l.destination.of(source), "$")) try page.w.writeByte(' ');
                 if (!bare) try page.target(l.destination, title);
                 if (isBlank(s[s.len - 2])) try page.w.writeByte(' ');
@@ -781,10 +784,16 @@ fn closes(line: []const u8) bool {
 /// Whether the line the break at `span` ends has a backslash last, before its
 /// spaces.
 fn endsInBackslash(source: []const u8, span: Span) bool {
-    var at = span.start.raw();
-    while (at < span.end.raw() and chars.isSpaceOrTab(source[at])) at += 1;
-    while (at != 0 and chars.isSpaceOrTab(source[at - 1])) at -= 1;
-    return at != 0 and source[at - 1] == '\\';
+    return std.mem.endsWith(u8, std.mem.trimEnd(u8, textBefore(source, span), " \t"), "\\");
+}
+
+/// The text before `span`.
+fn textBefore(source: []const u8, span: Span) []const u8 {
+    return source[0..span.start.raw()];
+}
+
+fn isEmpty(span: Span) bool {
+    return span.start.eql(span.end);
 }
 
 fn htmlKind(b: Document.Block) Document.Block.HtmlKind {

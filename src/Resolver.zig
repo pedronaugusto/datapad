@@ -1,6 +1,5 @@
 //! What a reference that no definition of the text defines names, said by the
 //! caller: `[Allocator]` in a program's documentation leads to its page.
-const Resolver = @This();
 
 /// Given to `resolve` as it is.
 context: ?*anyopaque = null,
