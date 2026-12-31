@@ -686,10 +686,10 @@ pub const Page = struct {
         if (!page.options.unsafe) {
             var buffer: [judged]u8 = undefined;
             var start: Writer = .fixed(&buffer);
-            // glint-ignore: Z026 -- the buffer is full, and holds all that is judged
-            resolve.destination(&start, document, link, resolve.plain) catch |err| switch (err) {
-                error.WriteFailed => {},
+            const is_whole = if (resolve.destination(&start, document, link, resolve.plain)) |_| true else |err| switch (err) {
+                error.WriteFailed => false,
             };
+            aegis.assert.invariant(is_whole or start.buffered().len == judged, "a destination is cut only past what is judged");
             if (dangerous(start.buffered())) return;
         }
         try resolve.destination(page.w, document, link, escapeHref);
