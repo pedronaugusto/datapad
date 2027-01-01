@@ -17,6 +17,7 @@ const Events = @import("Events.zig");
 const Limits = @import("Limits.zig");
 const Extensions = @import("Extensions.zig").Extensions;
 const html = @import("html.zig");
+const markdown = @import("markdown.zig");
 
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -486,5 +487,35 @@ test "attributes, terms and fenced divs: many, never closed, and as deep as the 
         for (0..1000) |_| try text.appendSlice(gpa, ":::: a\n");
         for (0..20000) |_| try text.appendSlice(gpa, line);
         try expectCase("lines in nested divs", text.items, every, deepest, null);
+    }
+}
+
+test "Markdown is written in steps and bytes the text bounds" {
+    const gpa = testing.allocator;
+    const destination: [20000]u8 = @splat('b');
+    const long = "[a]: /" ++ destination ++ "\n\n";
+    for ([_][2][]const u8{
+        // A line of many events.
+        .{ "", "\\* " },               .{ "", "*a* " },               .{ "", "&amp;" },         .{ "", "[a](b) " },                    .{ "", "`a` " },
+        // A definition wherever the text needs one.
+        .{ long, "a\n\n    - b\n\n" }, .{ long, "[x]: /y\n<b>\n\n" }, .{ long, "- [x]: /y\n" }, .{ long, "> [!NOTE]\n> [x]: /y\n\n" }, .{ long, "a\n- [x]: /y\n\n" },
+    }) |c| {
+        const many = try repeat(gpa, c[1], 8000, "");
+        defer gpa.free(many);
+        const text = try std.mem.concat(gpa, u8, &.{ c[0], many });
+        defer gpa.free(text);
+        var document = try Document.parse(gpa, text, .{ .extensions = every });
+        defer document.deinit();
+        var events = try Events.init(gpa, &document);
+        defer events.deinit();
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var page: markdown.Page = .init(&out.writer, &events);
+        while (try events.next()) |e| try page.event(e);
+        try page.finish();
+        if (page.work + out.written().len > 4 * text.len + 1024) {
+            std.log.err("{s}: {d} bytes read ahead and {d} written of {d}", .{ c[1], page.work, out.written().len, text.len });
+            return error.TestWorkNotLinear;
+        }
     }
 }

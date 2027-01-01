@@ -109,6 +109,38 @@ test "GFM's examples written as Markdown give their HTML" {
     try expectSpec(@embedFile("gfm_spec"), .github, 672);
 }
 
+test "the caller's text is the text it gives, wherever a line starts or ends" {
+    const gpa = testing.allocator;
+    const cases = [_][2][]const u8{
+        .{ "    four", "    four" }, .{ "\ttab", "\ttab" },   .{ "a  ", "a  " },         .{ "a\n    b", "a     b" },
+        .{ "1. a", "1. a" },         .{ "12) b", "12) b" },   .{ "- c", "- c" },         .{ "---", "---" },
+        .{ "&amp;", "&amp;amp;" },   .{ "<b>", "&lt;b&gt;" }, .{ "www.a.b", "www.a.b" }, .{ "a b", "a b" },
+    };
+    for (cases) |c| {
+        // Before the line's end, given whole, and given a byte at a time.
+        for ([_]bool{ true, false }) |whole| {
+            var document = try Document.parse(gpa, "x\ny\n", .{});
+            defer document.deinit();
+            var events = try Events.init(gpa, &document);
+            defer events.deinit();
+            var out: std.Io.Writer.Allocating = .init(gpa);
+            defer out.deinit();
+            var p: markdown.Page = .init(&out.writer, &events);
+            var given = false;
+            while (try events.next()) |e| if (e.kind == .text and !given) {
+                given = true;
+                if (whole) try p.text(c[0]) else for (0..c[0].len) |i| try p.text(c[0][i..][0..1]);
+            } else try p.event(e);
+            try p.finish();
+            const got = try page(gpa, out.written(), .github);
+            defer gpa.free(got);
+            const want = try std.mem.concat(gpa, u8, &.{ "<p>", c[1], "\ny</p>\n" });
+            defer gpa.free(want);
+            try testing.expectEqualStrings(want, got);
+        }
+    }
+}
+
 test "a link whose label is a footnote's stays a link" {
     const text = "[a]: /u\n    [^1]: /v\n\n[a] [^1]\n";
     try testing.expect(try same(testing.allocator, text, .github));

@@ -16,6 +16,9 @@
 //! first in a definition a footnote was in, loses the spaces before its first
 //! line.
 //!
+//! Each line says again what it is nested in: a text nested deep grows by as
+//! much a line, which `Limits.depth` bounds.
+//!
 //! `write` is a document's events, and `Page` an event at a time, so that a
 //! caller changes what is written on the way.
 const std = @import("std");
@@ -111,6 +114,12 @@ pub const Page = struct {
     fence_len: usize = 0,
     /// The link definitions are still to be written, and go first.
     definitions: enum { first, last, written } = .last,
+    /// A link definition that can stand before any text, or null.
+    spare: ?Document.Reference = null,
+    /// `spare` is written: another of its label is none, whatever it says.
+    spared: bool = false,
+    /// The bytes of the text read ahead of what is written.
+    work: u64 = 0,
 
     /// What the open leaf's events are.
     const Leaf = enum { inlines, code, html, front_matter };
@@ -119,6 +128,10 @@ pub const Page = struct {
     pub fn init(w: *Writer, events: *const Events) Page {
         var page: Page = .{ .w = w, .events = events };
         page.containers[0] = .{ .kind = .document };
+        for (events.document.definitions()) |d| if (!page.isNote(d)) {
+            page.spare = d;
+            break;
+        };
         const all = events.document.blocks();
         if (all.len != 0 and all[all.len - 1].kind == .html_block and unendedHtml(events.document, all[all.len - 1])) page.definitions = .first;
         return page;
@@ -126,19 +139,29 @@ pub const Page = struct {
 
     /// Writes `bytes` as text of the paragraph, heading or cell the page is in,
     /// every character a construct could start with escaped, and a line ending
-    /// a space.
+    /// a space. A space that a line would lose, or a block start with, is
+    /// written as a reference.
     pub fn text(page: *Page, bytes: []const u8) Writer.Error!void {
         if (bytes.len == 0) return;
+        // One before the first byte: the line's start, or spaces this may be more of.
+        var blank_before = page.line != .within or std.mem.findNone(u8, bytes, " \t\r\n") == null;
         try page.lead("");
-        for (bytes, 0..) |c, i| switch (c) {
-            '\n', '\r' => try page.w.writeByte(' '),
-            '.' => {
-                if (i != 0 and (std.ascii.isDigit(bytes[i - 1]) or bytes[i - 1] == 'w' or bytes[i - 1] == '.')) try page.w.writeByte('\\');
-                try page.w.writeByte('.');
-            },
-            '\\', '`', '*', '_', '[', ']', '<', '>', '&', '!', '#', '+', '-', '=', '|', '~', '^', '$', ':', '"', '\'', '@', '{', ')' => try page.w.writeAll(&.{ '\\', c }),
-            else => try page.w.writeByte(c),
-        };
+        for (bytes, 0..) |c, i| {
+            switch (c) {
+                ' ', '\t', '\n', '\r' => {
+                    if (blank_before) try page.w.writeAll(if (c == '\t') "&#9;" else "&#32;") else try page.w.writeByte(if (c == '\t') '\t' else ' ');
+                    blank_before = true;
+                    continue;
+                },
+                '.' => {
+                    if (i == 0 or std.ascii.isDigit(bytes[i - 1]) or bytes[i - 1] == 'w' or bytes[i - 1] == '.') try page.w.writeByte('\\');
+                    try page.w.writeByte('.');
+                },
+                '\\', '`', '*', '_', '[', ']', '<', '>', '&', '!', '#', '+', '-', '=', '|', '~', '^', '$', ':', '"', '\'', '@', '{', ')' => try page.w.writeAll(&.{ '\\', c }),
+                else => try page.w.writeByte(c),
+            }
+            blank_before = false;
+        }
     }
 
     /// Ends the page, once every event is given: the link definitions follow.
@@ -158,7 +181,7 @@ pub const Page = struct {
         try page.begin();
         for ([_]bool{ false, true }) |notes| for (all) |d| {
             const named = document.find(document.keyOf(d)).?; // its own label is defined
-            if (named.key.start == d.key.start and page.isNote(d) == notes) try page.definition(d);
+            if (named.key.start == d.key.start and page.isNote(d) == notes) try page.definition(d, true);
         };
     }
 
@@ -171,21 +194,23 @@ pub const Page = struct {
         return blocks.references.footnoteLabel(page.restOf(bracket), &steps) != null;
     }
 
-    /// A link definition that can stand before any text, or null.
-    fn spare(page: *const Page) ?Document.Reference {
-        return for (page.events.document.definitions()) |d| {
-            if (!page.isNote(d)) break d;
-        } else null;
+    /// Writes `d`, the page's spare definition, where a definition has to be.
+    /// Links lead by the first of a label, so it is written whole once.
+    fn defineAgain(page: *Page, d: Document.Reference) Writer.Error!void {
+        const whole = !page.spared and page.definitions != .written;
+        page.spared = true;
+        try page.definition(d, whole);
     }
 
-    fn definition(page: *Page, d: Document.Reference) Writer.Error!void {
+    /// Writes `d`, with an empty destination where it is not `whole`.
+    fn definition(page: *Page, d: Document.Reference, whole: bool) Writer.Error!void {
         page.line = .block;
         try page.lead("");
         if (page.isNote(d)) try page.w.splatByteAll(' ', 4);
         try page.w.writeByte('[');
         try page.copy(d.label);
         try page.w.writeAll("]: ");
-        try page.target(d.destination, d.title);
+        if (whole) try page.target(d.destination, d.title) else try page.w.writeAll("<>");
         try page.end();
     }
 
@@ -214,7 +239,7 @@ pub const Page = struct {
     /// held a link definition and has one again, or a blank line is before it.
     fn empty(page: *Page) Writer.Error!void {
         if (page.top().kind == .item and page.containers[page.depth - 2].hugs) {
-            if (page.spare()) |d| return page.definition(d);
+            if (page.spare) |d| return page.defineAgain(d);
             page.depth -= 1;
             try page.blank();
             page.depth += 1;
@@ -289,14 +314,14 @@ pub const Page = struct {
     fn leads(page: *Page, rest: []const u8, plain: bool) Writer.Error!bool {
         const at = page.line;
         if (at == .within) return false;
+        page.work += rest.len;
         // Its marker and this would be a rule: it goes under the marker.
         if (at == .block and page.isRule(rest)) try page.blank();
-        const spare_definition = page.spare();
         const front = !page.started and page.depth == 1 and page.events.document.extensions.front_matter and std.mem.eql(u8, std.mem.trimEnd(u8, rest, " \t"), "+++");
         page.started = true;
         const starts = rest.len != 0 and (page.startsBlock(rest, at == .block) or (page.top().marked and page.startsBlock(rest, false)) or (at == .block and page.isBox(rest)) or front);
-        const escapes = starts and at == .block and (plain or spare_definition == null);
-        if (starts and at == .block and !escapes) try page.definition(spare_definition.?); // one is there, or it is escaped
+        const escapes = starts and at == .block and (plain or page.spare == null);
+        if (starts and at == .block and !escapes) try page.defineAgain(page.spare.?); // one is there, or it is escaped
         page.line = .within;
         try page.w.splatByteAll(' ', try page.prefix());
         if (starts and !escapes) try page.w.splatByteAll(' ', 4);
@@ -305,6 +330,12 @@ pub const Page = struct {
 
     fn lead(page: *Page, rest: []const u8) Writer.Error!void {
         _ = try page.leads(rest, false);
+    }
+
+    /// `leads` before what the text has at `at`. In a line that is started
+    /// nothing of it is read, or each of its events would read it to its end.
+    fn leadsAt(page: *Page, at: Span.Offset, plain: bool) Writer.Error!bool {
+        return page.line != .within and try page.leads(page.restOf(at), plain);
     }
 
     /// Whether `rest`, the first thing in an item, is all of its marker's
@@ -445,8 +476,7 @@ pub const Page = struct {
             },
             else => page.whole = null,
         }
-        const rest = page.restOf(e.span.start);
-        if (!try page.leads(rest, e.kind == .text) or e.kind != .text) return page.copy(e.span);
+        if (!try page.leadsAt(e.span.start, e.kind == .text) or e.kind != .text) return page.copy(e.span);
         // The text starts its paragraph with what would start another block.
         const bytes = e.span.of(source);
         var at: usize = 0;
@@ -556,11 +586,11 @@ pub const Page = struct {
             },
             .table_cell => try page.w.writeByte(' '),
             .emphasis, .strong, .strikethrough, .superscript, .subscript, .highlight, .insert => {
-                try page.lead(page.restOf(span.start));
+                _ = try page.leadsAt(span.start, false);
                 try page.w.writeAll(span.of(source)[0..delimiter(source, span, n)]);
             },
             .link, .image => |l| {
-                try page.lead(page.restOf(span.start));
+                _ = try page.leadsAt(span.start, false);
                 const s = span.of(source);
                 if (n == .image) try page.w.writeByte('!');
                 switch (l.kind) {
@@ -614,8 +644,8 @@ pub const Page = struct {
         if (!c.opened and lines.len != 0 and (lines[0].spaces != 0 or std.mem.findAny(u8, lines[0].of(source), " \t") == @as(?usize, 0))) switch (c.kind) {
             .item, .footnote => try page.blank(),
             // Its line has text, so a link definition is there first.
-            .definition => if (page.spare()) |d| {
-                try page.definition(d);
+            .definition => if (page.spare) |d| {
+                try page.defineAgain(d);
                 if (htmlKind(b).widen(u8) == 7) try page.blank();
             },
             .document, .quote, .list, .definition_list, .div => {},
@@ -646,18 +676,18 @@ pub const Page = struct {
             },
             .list => {
                 const list = page.top();
-                if (!list.tight and !list.spaced and !list.unended and list.begun) if (page.spare()) |d| {
+                if (!list.tight and !list.spaced and !list.unended and list.begun) if (page.spare) |d| {
                     // One item of one block: what made it loose is a definition in it, so it has one again.
                     page.depth += 1;
                     try page.blank();
-                    try page.definition(d);
+                    try page.defineAgain(d);
                     page.depth -= 1;
                 };
                 try page.pop();
             },
             .alert => {
                 // With nothing under its marker it would be no alert: what it held is a definition, and it has one again.
-                if (!page.top().begun) if (page.spare()) |d| try page.definition(d);
+                if (!page.top().begun) if (page.spare) |d| try page.defineAgain(d);
                 try page.pop();
             },
             .block_quote, .item, .footnote, .definition_list, .definition => try page.pop(),
