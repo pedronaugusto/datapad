@@ -6,7 +6,7 @@ an HTML writer that gives CommonMark's reference output, safe by default, and a 
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save "git+https://github.com/pedronaugusto/datapad#v0.3.0"`, then
+Requires Zig 0.17.1. Fetch with `zig fetch --save "git+https://github.com/pedronaugusto/datapad#v0.4.0"`, then
 obtain the `datapad` module through `b.dependency` and add it to your executable's imports. datapad depends on
 aegis and xenoglyph, and does no I/O: it parses bytes it is given.
 

@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
 ### Breaking
 
 - `Node` (also `Events.Node`) and `Document.Block.Kind` have new members: `definition_list`, `definition_term`,
@@ -30,6 +32,10 @@ follow [Semantic Versioning](https://semver.org/).
 - `markdown.write` and `markdown.Page`: a document's events written as Markdown that gives the same HTML.
 - `html.Options.raw_html`: the safe page writes raw HTML as text. `html.Options.source_positions`: each block's tag says where
   it is in the text. `html.Options.class_prefix` starts every class the text chooses.
+
+### Changed
+
+- Developed on preflight 0.28.0.
 
 ## [0.3.0] - 2026-12-29
 
