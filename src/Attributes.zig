@@ -38,6 +38,8 @@ const Read = struct { attribute: Attribute, end: usize };
 fn one(s: []const u8) ?Read {
     var end: usize = 0;
     while (end < s.len and !chars.isSpaceOrTab(s[end]) and s[end] != '=' and s[end] != '"') end += 1;
+    // HTML ends a class at a form feed too, and what is after it would be another.
+    if (std.mem.findAny(u8, s[0..end], "\x0b\x0c") != null) return null;
     switch (s[0]) {
         '#', '.' => {
             if (end < s.len and !chars.isSpaceOrTab(s[end])) return null;
@@ -96,9 +98,10 @@ test "attributes end a line, every word between the braces one" {
     try testing.expectEqual(null, a.next());
     try testing.expectEqual(0, find("{.a}"));
     for ([_][]const u8{
-        "",         "}",         "{}",        "{ }",          "the set {x}", "a{.b}",       "a {.b} c",
-        "a \\{.b}", "a {.b c}",  "a {#}",     "a {.}",        "a {k=}",      "a {k=\"v}",   "a {k=\"v\"w}",
-        "a {=v}",   "a {k=a=b}", "a {#fn:1}", "a {#fnref:1}", "a {<k>=v}",   "a {.b\"c\"}", "{.a",
+        "",            "}",           "{}",         "{ }",          "the set {x}", "a{.b}",       "a {.b} c",
+        "a \\{.b}",    "a {.b c}",    "a {#}",      "a {.}",        "a {k=}",      "a {k=\"v}",   "a {k=\"v\"w}",
+        "a {=v}",      "a {k=a=b}",   "a {#fn:1}",  "a {#fnref:1}", "a {<k>=v}",   "a {.b\"c\"}", "{.a",
+        "a {.b\x0cc}", "a {#b\x0cc}", "a {.b\x0b}",
     }) |text| try testing.expectEqual(null, find(text));
     var none: Attributes = .of("");
     try testing.expectEqual(null, none.next());
